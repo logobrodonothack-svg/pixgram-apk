@@ -53,14 +53,19 @@ import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -74,12 +79,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,15 +113,25 @@ import com.example.data.model.RememberedAccount
 import com.example.data.model.UserProfile
 import com.example.data.social.SocialImportPlatform
 import com.example.ui.PixgramTab
+import com.example.ui.components.DuotoneHomeNavIcon
 import com.example.ui.components.DuotoneIconBox
+import com.example.ui.components.DuotoneLibraryNavIcon
+import com.example.ui.components.DuotoneNotificationsNavIcon
+import com.example.ui.components.DuotoneShortsNavIcon
+import com.example.ui.components.DuotoneSubscriptionsNavIcon
 import com.example.ui.components.NotificationStatusCard
 import com.example.ui.components.PixgramBottomBar
 import com.example.ui.components.PixgramMediaImage
 import com.example.ui.components.PushNotificationSoundCard
 import com.example.ui.components.UnableToLoginDialog
+import com.example.ui.components.duotoneNavAccentColor
+import com.example.ui.components.formatDeviceDateTime
+import com.example.ui.components.isDeviceClockLikelyInaccurate
+import com.example.ui.components.isNetworkAvailable
 import com.example.ui.components.rememberSystemNotificationPermissionState
 import com.example.ui.theme.PixgramTheme
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsAndAccountsScreen(
     isSignedIn: Boolean,
@@ -158,6 +179,8 @@ fun SettingsAndAccountsScreen(
     availableUpdateVersion: String = AccountPreferencesStore.CURRENT_APP_UPDATE_VERSION,
     onAccountDisabled: ((String) -> Unit)? = null,
     onAddChildAccount: (name: String, handle: String) -> Unit,
+    onRemoveRememberedAccount: ((uid: String) -> Unit)? = null,
+    onRefreshAccounts: (() -> Unit)? = null,
     onClearSearchHistory: (() -> Unit)?,
     onClearWatchHistory: (() -> Unit)?,
     onSignOut: () -> Unit,
@@ -181,6 +204,31 @@ fun SettingsAndAccountsScreen(
     var authErrorIsDisabled by remember { mutableStateOf(false) }
     var authErrorIsNoAccounts by remember { mutableStateOf(false) }
     var loginErrorDialog by remember { mutableStateOf<AuthErrorResult?>(null) }
+    var isEditingAccounts by remember { mutableStateOf(false) }
+    var isRefreshingAccounts by remember { mutableStateOf(false) }
+    val pullToRefreshState = rememberPullToRefreshState()
+
+    val triggerRefreshAccounts: () -> Unit = {
+        if (!isRefreshingAccounts) {
+            coroutineScope.launch {
+                isRefreshingAccounts = true
+                authErrorIsNoAccounts = false
+                authErrorIsDisabled = false
+                onRefreshAccounts?.invoke()
+                delay(350)
+                val nowMs = System.currentTimeMillis()
+                authStatusMessage = when {
+                    isDeviceClockLikelyInaccurate(nowMs) -> context.getString(
+                        R.string.library_error_clock_sub,
+                        formatDeviceDateTime(nowMs)
+                    )
+                    !isNetworkAvailable(context) -> context.getString(R.string.library_error_no_internet_sub)
+                    else -> context.getString(R.string.switch_account_refreshed_notice)
+                }
+                isRefreshingAccounts = false
+            }
+        }
+    }
 
     val triggerGoogleAccountPicker: () -> Unit = {
         authStatusMessage = null
@@ -275,20 +323,59 @@ fun SettingsAndAccountsScreen(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    TextButton(
+                        onClick = { isEditingAccounts = !isEditingAccounts },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_edit_accounts_button")
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isEditingAccounts) R.string.switch_account_done_action
+                                else R.string.switch_account_edit_action
+                            ),
+                            color = palette.actionBlue,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    IconButton(
+                        onClick = triggerRefreshAccounts,
+                        modifier = Modifier.testTag("settings_refresh_accounts_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.switch_account_refresh_action),
+                            tint = palette.ink
+                        )
+                    }
                 }
 
                 HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
 
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
+                PullToRefreshBox(
+                    isRefreshing = isRefreshingAccounts,
+                    onRefresh = triggerRefreshAccounts,
+                    state = pullToRefreshState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullToRefreshState,
+                            isRefreshing = isRefreshingAccounts,
+                            containerColor = palette.surfaceElevated,
+                            color = palette.ink,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     LazyColumn(
                         modifier = Modifier
                             .widthIn(max = 600.dp)
-                            .fillMaxSize(),
+                            .fillMaxSize()
+                            .align(Alignment.TopCenter),
                         contentPadding = PaddingValues(bottom = settingsListBottomPadding)
                     ) {
                     item(key = "notifications_status_section") {
@@ -695,12 +782,46 @@ fun SettingsAndAccountsScreen(
                     }
 
                     item(key = "switch_accounts_section_label") {
-                        Text(
-                            text = stringResource(R.string.switch_accounts_title),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.mutedInk,
-                            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.switch_accounts_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.mutedInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { isEditingAccounts = !isEditingAccounts },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("switch_accounts_inline_edit_button")
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (isEditingAccounts) R.string.switch_account_done_action
+                                        else R.string.switch_account_edit_action
+                                    ),
+                                    color = palette.actionBlue,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                            TextButton(
+                                onClick = triggerRefreshAccounts,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("switch_accounts_inline_refresh_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.switch_account_refresh_action),
+                                    color = palette.ink,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                        }
                     }
                     if (authStatusMessage != null) {
                         item(key = "auth_msg") {
@@ -799,6 +920,9 @@ fun SettingsAndAccountsScreen(
                             AccountSwitchRow(
                                 account = activeAccount,
                                 isActive = true,
+                                isEditing = isEditingAccounts,
+                                onEditProfile = onOpenEditProfile,
+                                onRemove = null,
                                 onClick = onDismiss
                             )
                         }
@@ -817,6 +941,17 @@ fun SettingsAndAccountsScreen(
                             AccountSwitchRow(
                                 account = account,
                                 isActive = false,
+                                isEditing = isEditingAccounts,
+                                onEditProfile = null,
+                                onRemove = if (onRemoveRememberedAccount != null) {
+                                    {
+                                        onRemoveRememberedAccount(account.uid)
+                                        authStatusMessage = context.getString(
+                                            R.string.switch_account_removed_notice,
+                                            account.displayName
+                                        )
+                                    }
+                                } else null,
                                 onClick = {
                                     if (account.isChildAccount) {
                                         authStatusMessage = "Supervised profile '${account.displayName}' ready. Sign in via parent Google account to switch."
@@ -1252,6 +1387,9 @@ fun SettingsAndAccountsScreen(
 private fun AccountSwitchRow(
     account: RememberedAccount,
     isActive: Boolean,
+    isEditing: Boolean = false,
+    onEditProfile: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val palette = PixgramTheme.palette
@@ -1302,13 +1440,43 @@ private fun AccountSwitchRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (isActive) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = "Active account",
-                tint = palette.actionBlue,
-                modifier = Modifier.size(20.dp)
-            )
+        when {
+            isEditing && isActive && onEditProfile != null -> {
+                TextButton(
+                    onClick = onEditProfile,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("switch_account_edit_profile_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.switch_account_edit_profile_action),
+                        color = palette.actionBlue,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+            isEditing && !isActive && onRemove != null -> {
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("switch_account_remove_${account.uid}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = stringResource(R.string.switch_account_remove_cd, account.displayName),
+                        tint = palette.badgeRed
+                    )
+                }
+            }
+            isActive -> {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Active account",
+                    tint = palette.actionBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -1780,6 +1948,81 @@ private fun DuotoneIconsSection(
                         onCheckedChange = onSetDuotoneIcons,
                         modifier = Modifier.testTag("settings_duotone_icons_switch")
                     )
+                }
+
+                // Live Interface Icon preview strip
+                val isDark = palette.canvas.luminance() < 0.5f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_interface_icon_preview"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.interface_icon_preview_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.mutedInk
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.canvas,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.75.dp, palette.hairline, RoundedCornerShape(12.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isDuotoneIcons) {
+                                DuotoneHomeNavIcon(
+                                    selected = true,
+                                    primaryTint = palette.ink,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.HOME, isDark),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                DuotoneShortsNavIcon(
+                                    selected = true,
+                                    primaryTint = palette.ink,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.SHORTS, isDark),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                DuotoneSubscriptionsNavIcon(
+                                    selected = true,
+                                    showRedDot = false,
+                                    primaryTint = palette.ink,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, isDark),
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                DuotoneNotificationsNavIcon(
+                                    selected = true,
+                                    showRedDot = true,
+                                    primaryTint = palette.ink,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, isDark),
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                DuotoneLibraryNavIcon(
+                                    selected = true,
+                                    primaryTint = palette.ink,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.LIBRARY, isDark),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            } else {
+                                Icon(Icons.Outlined.Home, contentDescription = null, tint = palette.ink, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Outlined.SmartDisplay, contentDescription = null, tint = palette.ink, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = palette.ink, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Outlined.Notifications, contentDescription = null, tint = palette.ink, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Outlined.Settings, contentDescription = null, tint = palette.ink, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
                 }
 
                 Row(

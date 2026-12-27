@@ -1029,6 +1029,13 @@ private fun GuestMainShell(
                         onCreateAccount = { showSignUpPage = true },
                         onOpenSignInPage = { showSignInPage = true },
                         navResetKey = libraryResetNonce,
+                        onToggleIconStyle = prefsStore::setDuotoneIconsEnabled,
+                        externalErrorMessage = guestFeedErrorMessage,
+                        onRefreshLibrary = triggerGuestFeedRefresh,
+                        onDismissExternalError = {
+                            guestFeedErrorMessage = null
+                            guestShortsErrorReason = null
+                        },
                         playlists = guestPlaylists,
                         onCreatePlaylist = { title, description, isPublic ->
                             val created = prefsStore.createPlaylist(
@@ -1283,6 +1290,13 @@ private fun GuestMainShell(
                     onAccountDisabled = { msg ->
                         showSettingsPage = false
                         disabledAccountDialogMessage = msg
+                    },
+                    onRemoveRememberedAccount = prefsStore::removeRememberedAccount,
+                    onRefreshAccounts = {
+                        prefsStore.ensureCurrentDeviceSession(
+                            accountUid = "guest",
+                            accountLabel = "Guest device session"
+                        )
                     },
                     onClearSearchHistory = prefsStore::clearGuestSearchHistory,
                     onClearWatchHistory = null,
@@ -3053,6 +3067,11 @@ private fun PixgramMainShell(
                             initialSection = libraryInitialSection,
                             isSignedIn = true,
                             navResetKey = libraryResetNonce,
+                            onToggleIconStyle = prefsStore::setDuotoneIconsEnabled,
+                            isRefreshingLibrary = isRefreshingFeed,
+                            externalErrorMessage = state.feedErrorMessage,
+                            onRefreshLibrary = { viewModel.refreshFeed(isDeviceOnline(context)) },
+                            onDismissExternalError = viewModel::dismissFeedError,
                             playlists = ownedPlaylists,
                             onCreatePlaylist = { title, description, isPublic ->
                                 val created = prefsStore.createPlaylist(
@@ -3531,6 +3550,14 @@ private fun PixgramMainShell(
                     onAccountDisabled = { msg ->
                         showSettingsPage = false
                         disabledAccountDialogMessage = msg
+                    },
+                    onRemoveRememberedAccount = prefsStore::removeRememberedAccount,
+                    onRefreshAccounts = {
+                        prefsStore.ensureCurrentDeviceSession(
+                            accountUid = currentUserId,
+                            accountLabel = email?.takeIf { it.isNotBlank() } ?: displayName ?: "Pixgram Account"
+                        )
+                        viewModel.refreshFeed(isDeviceOnline(context))
                     },
                     onClearSearchHistory = viewModel::clearSearchHistory,
                     onClearWatchHistory = viewModel::clearWatchHistory,

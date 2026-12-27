@@ -905,4 +905,24 @@
     <string name="classic_icons_desc">Original monochrome outline and filled icons throughout the app.</string>
     <string name="duotone_icons_label">Duotone</string>
     <string name="classic_icons_label">Classic</string>
+    <string name="interface_icon_title">Interface icon</string>
+    <string name="interface_icon_sub_duotone">Duotone layered icons active — tap to switch</string>
+    <string name="interface_icon_sub_classic">Classic monochrome icons active — tap to switch</string>
+    <string name="interface_icon_preview_label">Interface Icon Preview</string>
+    <string name="switch_account_edit_action">Edit</string>
+    <string name="switch_account_done_action">Done</string>
+    <string name="switch_account_refresh_action">Refresh</string>
+    <string name="switch_account_refreshed_notice">Accounts refreshed.</string>
+    <string name="switch_account_removed_notice">Removed %1$s from remembered accounts.</string>
+    <string name="switch_account_remove_cd">Remove %1$s</string>
+    <string name="switch_account_edit_profile_action">Edit profile</string>
+    <string name="library_error_title">An error occurred</string>
+    <string name="library_error_retry_button">RETRY</string>
+    <string name="library_error_generic_sub">Could not load your Library right now.</string>
+    <string name="library_error_try_again_sub">Try again</string>
+    <string name="library_error_no_internet_sub">No internet connection</string>
+    <string name="library_error_clock_sub">Your device date is inaccurate! Adjust your clock and try again.\nYour device date and time are: %1$s</string>
+    <string name="library_error_clock_settings_action">Date &amp; time settings</string>
+    <string name="library_refreshing_label">Refreshing Library…</string>
+    <string name="library_refresh_cd">Refresh Library</string>
 </resources>

@@ -54,8 +54,10 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -65,6 +67,7 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +79,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,18 +125,27 @@ import com.example.ui.components.AddToHighlightSheet
 import com.example.ui.components.CreateHighlightOverlay
 import com.example.ui.components.CreatePlaylistFlowDialog
 import com.example.ui.components.FeedPostCard
+import com.example.ui.components.LibraryErrorBannerCard
+import com.example.ui.components.LibraryErrorReason
 import com.example.ui.components.LocalPixgramBottomBarPadding
+import com.example.ui.components.LocalPixgramIconStyle
 import com.example.ui.components.PickedVisualMediaResult
+import com.example.ui.components.PixgramIconStyle
 import com.example.ui.components.PixgramMediaImage
 import com.example.ui.components.PlaylistSummaryCard
 import com.example.ui.components.StoryViewerOverlay
 import com.example.ui.components.encodePickedPhotoForFirestore
+import com.example.ui.components.formatDeviceDateTime
+import com.example.ui.components.isDeviceClockLikelyInaccurate
+import com.example.ui.components.isNetworkAvailable
 import com.example.ui.components.processPickedVisualMedia
 import com.example.ui.components.rememberSystemNotificationPermissionState
+import com.example.ui.components.resolveLibraryErrorReason
 import com.example.ui.theme.PixgramTheme
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -146,6 +161,7 @@ enum class LibrarySection {
     PLAYLISTS
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     currentUserId: String,
@@ -230,15 +246,67 @@ fun LibraryScreen(
     onOpenUploadMusic: (() -> Unit)? = null,
     onOpenHijriCalendar: (() -> Unit)? = null,
     onOpenGoLive: ((com.example.data.model.LiveBroadcastMode) -> Unit)? = null,
+    onToggleIconStyle: ((Boolean) -> Unit)? = null,
+    externalErrorReason: LibraryErrorReason? = null,
+    externalErrorMessage: String? = null,
+    isRefreshingLibrary: Boolean = false,
+    onRefreshLibrary: (() -> Unit)? = null,
+    onDismissExternalError: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val palette = PixgramTheme.palette
+    val iconStyle = LocalPixgramIconStyle.current
     val coroutineScope = rememberCoroutineScope()
+    val pullToRefreshState = rememberPullToRefreshState()
     var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
     var inspectedPost by remember { mutableStateOf<FeedPost?>(null) }
     var mediaFilter by remember { mutableStateOf(HomeMediaFilter.ALL) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var isLocalRefreshing by remember { mutableStateOf(false) }
+    var localErrorReason by remember { mutableStateOf<LibraryErrorReason?>(null) }
+    var localErrorDismissed by remember { mutableStateOf(false) }
+    var deviceDateTimeText by remember { mutableStateOf(formatDeviceDateTime(System.currentTimeMillis())) }
+
+    val runLibraryHealthCheck: () -> Unit = {
+        val nowMs = System.currentTimeMillis()
+        deviceDateTimeText = formatDeviceDateTime(nowMs)
+        val online = isNetworkAvailable(context)
+        localErrorDismissed = false
+        localErrorReason = when {
+            isDeviceClockLikelyInaccurate(nowMs) -> LibraryErrorReason.INACCURATE_CLOCK
+            !online -> LibraryErrorReason.NO_INTERNET
+            else -> null
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runLibraryHealthCheck()
+    }
+
+    val triggerLibraryRefresh: () -> Unit = {
+        if (!isLocalRefreshing) {
+            coroutineScope.launch {
+                isLocalRefreshing = true
+                onRefreshLibrary?.invoke()
+                delay(350)
+                runLibraryHealthCheck()
+                isLocalRefreshing = false
+            }
+        }
+    }
+
+    val activeErrorReason = when {
+        externalErrorReason != null -> externalErrorReason
+        !externalErrorMessage.isNullOrBlank() -> resolveLibraryErrorReason(
+            isOnline = isNetworkAvailable(context),
+            errorMessage = externalErrorMessage,
+            deviceEpochMs = System.currentTimeMillis()
+        )
+        !localErrorDismissed -> localErrorReason
+        else -> null
+    }
+    val showRefreshing = isRefreshingLibrary || isLocalRefreshing
 
     LaunchedEffect(navResetKey) {
         if (navResetKey > 0) {
@@ -1329,6 +1397,16 @@ fun LibraryScreen(
                 )
             }
             IconButton(
+                onClick = triggerLibraryRefresh,
+                modifier = Modifier.testTag("library_refresh_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = stringResource(R.string.library_refresh_cd),
+                    tint = palette.ink
+                )
+            }
+            IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("library_settings_icon_button")
             ) {
@@ -1340,16 +1418,45 @@ fun LibraryScreen(
             }
         }
 
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
+        PullToRefreshBox(
+            isRefreshing = showRefreshing,
+            onRefresh = triggerLibraryRefresh,
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullToRefreshState,
+                    isRefreshing = showRefreshing,
+                    containerColor = palette.surfaceElevated,
+                    color = palette.ink,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
         ) {
             LazyColumn(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .align(Alignment.TopCenter),
                 contentPadding = PaddingValues(bottom = 24.dp + LocalPixgramBottomBarPadding.current)
             ) {
+                if (activeErrorReason != null) {
+                    item(key = "library_error_banner") {
+                        LibraryErrorBannerCard(
+                            reason = activeErrorReason,
+                            deviceDateTimeText = deviceDateTimeText,
+                            isRetrying = showRefreshing,
+                            onRetry = triggerLibraryRefresh,
+                            onDismiss = {
+                                localErrorDismissed = true
+                                onDismissExternalError?.invoke()
+                            },
+                            customDetailMessage = externalErrorMessage,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
                 // Compact Creator Profile Header Row -> Opens Profile Page (/u/username)
                 item(key = "library_profile_strip") {
                     Row(
@@ -1859,6 +1966,29 @@ fun LibraryScreen(
                             testTagName = "library_row_notifications"
                         )
                     }
+                }
+
+                // Interface icon quick toggle
+                item(key = "row_interface_icon") {
+                    val isDuotone = iconStyle == PixgramIconStyle.DUOTONE
+                    LibraryMenuRow(
+                        icon = Icons.Outlined.Palette,
+                        title = stringResource(R.string.interface_icon_title),
+                        subtitle = if (isDuotone) {
+                            stringResource(R.string.interface_icon_sub_duotone)
+                        } else {
+                            stringResource(R.string.interface_icon_sub_classic)
+                        },
+                        count = null,
+                        onClick = {
+                            if (onToggleIconStyle != null) {
+                                onToggleIconStyle(!isDuotone)
+                            } else {
+                                onOpenSettings()
+                            }
+                        },
+                        testTagName = "library_row_interface_icon"
+                    )
                 }
 
                 // 8. Settings & Switch accounts
