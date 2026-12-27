@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -77,6 +78,8 @@ import com.example.data.model.UserProfile
 import com.example.data.model.buildStarterCreatorPlaylists
 import com.example.data.model.toPlaylistItemRecord
 import com.example.data.repository.PixgramRepository
+import com.example.crash.CrashRecoveryStore
+import com.example.crash.DeviceErrorReason
 import com.example.data.social.SocialImportPlatform
 import com.example.data.social.SocialImportRepository
 import com.example.data.spotify.SpotifyRepository
@@ -91,17 +94,21 @@ import com.example.ui.components.AddNoteSheet
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.ComposerMode
 import com.example.ui.components.CreateMediaOverlay
+import com.example.ui.components.DeviceErrorRecoveryDialogHost
 import com.example.ui.components.HolidayCountdownsSheet
 import com.example.ui.components.LocalPixgramBottomBarPadding
 import com.example.ui.components.LocalPixgramIconStyle
 import com.example.ui.components.Mar10DayCelebrationSheet
+import com.example.ui.components.MediaDockMode
 import com.example.ui.components.NoteDetailSheet
 import com.example.ui.components.NotificationsOverlayScreen
 import com.example.ui.components.PageLoadingErrorCard
 import com.example.ui.components.PickedVisualMediaResult
 import com.example.ui.components.PixgramBottomBar
 import com.example.ui.components.PixgramIconStyle
+import com.example.ui.components.PixgramMediaBarAndFloatingHost
 import com.example.ui.components.PlaylistAndWatchOverlaysHost
+import com.example.ui.components.QuickMediaChannel
 import com.example.ui.components.ScheduledUploadsDialog
 import com.example.ui.components.StoryAccountVerificationDialog
 import com.example.ui.components.StoryViewerOverlay
@@ -308,10 +315,14 @@ fun AppNavigation(
     val isIncognito by prefsStore.incognitoEnabled.collectAsStateWithLifecycle()
     val duotoneIconsEnabled by prefsStore.duotoneIconsEnabled.collectAsStateWithLifecycle()
     val rememberedAccounts by prefsStore.rememberedAccounts.collectAsStateWithLifecycle()
+    val activeCrashReport by CrashRecoveryStore.activeReport.collectAsStateWithLifecycle()
     var activeTab by remember { mutableStateOf(PixgramTab.HOME) }
     var libraryResetNonce by remember { mutableIntStateOf(0) }
     var startupDisabledMessage by remember { mutableStateOf<String?>(null) }
     var startupSessionExpiredMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(context) {
+        CrashRecoveryStore.loadPendingReport(context)
+    }
     val handleSelectTab: (PixgramTab) -> Unit = { tab ->
         if (tab == PixgramTab.LIBRARY && activeTab == PixgramTab.LIBRARY) {
             libraryResetNonce += 1
@@ -435,6 +446,33 @@ fun AppNavigation(
                 )
             }
         }
+        DeviceErrorRecoveryDialogHost(
+            report = activeCrashReport,
+            onDismiss = {
+                CrashRecoveryStore.clearPendingReport(context)
+            },
+            onTryAgain = { report ->
+                if (report.reason == DeviceErrorReason.NO_INTERNET && !isNetworkAvailable(context)) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.device_error_still_offline_notice),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    CrashRecoveryStore.clearPendingReport(context)
+                    libraryResetNonce += 1
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.device_error_retry_notice),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onCloseApp = {
+                CrashRecoveryStore.clearPendingReport(context)
+                (context as? Activity)?.finishAffinity()
+            }
+        )
     }
 }
 
@@ -474,6 +512,10 @@ private fun GuestMainShell(
     val notificationPromptDismissed by prefsStore.notificationPromptDismissed.collectAsStateWithLifecycle()
     val liquidGlassNavEnabled by prefsStore.liquidGlassNavEnabled.collectAsStateWithLifecycle()
     val duotoneIconsEnabled by prefsStore.duotoneIconsEnabled.collectAsStateWithLifecycle()
+    val mediaDockEnabled by prefsStore.mediaDockEnabled.collectAsStateWithLifecycle()
+    val mediaDockModeKey by prefsStore.mediaDockMode.collectAsStateWithLifecycle()
+    val mediaDockMode = remember(mediaDockModeKey) { MediaDockMode.fromKey(mediaDockModeKey) }
+    var activeMediaChannel by remember { mutableStateOf(QuickMediaChannel.VIDEOS) }
     val loginDeviceSessions by prefsStore.loginDeviceSessions.collectAsStateWithLifecycle()
     val webDesktopLayoutEnabled by prefsStore.webDesktopLayoutEnabled.collectAsStateWithLifecycle()
     val iosHandoffSyncEnabled by prefsStore.iosHandoffSyncEnabled.collectAsStateWithLifecycle()
@@ -707,7 +749,8 @@ private fun GuestMainShell(
         BackHandler { onSelectTab(PixgramTab.HOME) }
     }
 
-    val guestBottomOverlayPadding = if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp
+    val guestDockedBarExtra = if (mediaDockEnabled && mediaDockMode == MediaDockMode.DOCKED_BAR && !hasFullScreenOverlay) 64.dp else 0.dp
+    val guestBottomOverlayPadding = (if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp) + guestDockedBarExtra
 
     CompositionLocalProvider(LocalPixgramBottomBarPadding provides guestBottomOverlayPadding) {
         Scaffold(
@@ -1104,6 +1147,34 @@ private fun GuestMainShell(
                 )
             }
 
+            if (!hasFullScreenOverlay) {
+                PixgramMediaBarAndFloatingHost(
+                    enabled = mediaDockEnabled,
+                    mode = mediaDockMode,
+                    activeChannel = activeMediaChannel,
+                    posts = StarterShowcase.starterPosts,
+                    stories = StarterShowcase.starterStories,
+                    bottomClearance = if (liquidGlassNavEnabled) 90.dp else 68.dp,
+                    onSelectChannel = { activeMediaChannel = it },
+                    onOpenChannel = { channel ->
+                        when (channel) {
+                            QuickMediaChannel.PHOTOS, QuickMediaChannel.VIDEOS -> onSelectTab(PixgramTab.HOME)
+                            QuickMediaChannel.SHORTS -> onSelectTab(PixgramTab.SHORTS)
+                            QuickMediaChannel.STORIES -> {
+                                libraryInitialSection = LibrarySection.STORIES_ARCHIVE
+                                onSelectTab(PixgramTab.LIBRARY)
+                            }
+                            QuickMediaChannel.LIVE -> {
+                                goLiveInitialMode = LiveBroadcastMode.CAMERA
+                                showGoLivePage = true
+                            }
+                        }
+                    },
+                    onChangeMode = { newMode -> prefsStore.setMediaDockMode(newMode.key) },
+                    onDismiss = { prefsStore.setMediaDockEnabled(false) }
+                )
+            }
+
             if (showSearchPage) {
                 SearchScreen(
                     currentUserId = "",
@@ -1184,6 +1255,10 @@ private fun GuestMainShell(
                     onSetLiquidGlassNav = prefsStore::setLiquidGlassNavEnabled,
                     isDuotoneIcons = duotoneIconsEnabled,
                     onSetDuotoneIcons = prefsStore::setDuotoneIconsEnabled,
+                    isMediaDockEnabled = mediaDockEnabled,
+                    onSetMediaDockEnabled = prefsStore::setMediaDockEnabled,
+                    mediaDockMode = mediaDockModeKey,
+                    onSetMediaDockMode = prefsStore::setMediaDockMode,
                     onToggleIncognito = prefsStore::setIncognitoEnabled,
                     onSetPrivateAccount = { isPrivate ->
                         prefsStore.setPrivateAccountEnabled(isPrivate)
@@ -2234,6 +2309,10 @@ private fun PixgramMainShell(
     val notificationPromptDismissed by prefsStore.notificationPromptDismissed.collectAsStateWithLifecycle()
     val liquidGlassNavEnabled by prefsStore.liquidGlassNavEnabled.collectAsStateWithLifecycle()
     val duotoneIconsEnabled by prefsStore.duotoneIconsEnabled.collectAsStateWithLifecycle()
+    val mediaDockEnabled by prefsStore.mediaDockEnabled.collectAsStateWithLifecycle()
+    val mediaDockModeKey by prefsStore.mediaDockMode.collectAsStateWithLifecycle()
+    val mediaDockMode = remember(mediaDockModeKey) { MediaDockMode.fromKey(mediaDockModeKey) }
+    var activeMediaChannel by remember { mutableStateOf(QuickMediaChannel.VIDEOS) }
     val loginDeviceSessions by prefsStore.loginDeviceSessions.collectAsStateWithLifecycle()
     val webDesktopLayoutEnabled by prefsStore.webDesktopLayoutEnabled.collectAsStateWithLifecycle()
     val iosHandoffSyncEnabled by prefsStore.iosHandoffSyncEnabled.collectAsStateWithLifecycle()
@@ -2534,7 +2613,8 @@ private fun PixgramMainShell(
         safeStartShareChooser(context = context, shareText = shareText, chooserTitle = "Share post")
     }
 
-    val mainBottomOverlayPadding = if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp
+    val mainDockedBarExtra = if (mediaDockEnabled && mediaDockMode == MediaDockMode.DOCKED_BAR && !hasFullScreenOverlay) 64.dp else 0.dp
+    val mainBottomOverlayPadding = (if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp) + mainDockedBarExtra
 
     CompositionLocalProvider(LocalPixgramBottomBarPadding provides mainBottomOverlayPadding) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -3430,6 +3510,31 @@ private fun PixgramMainShell(
                         .testTag("main_liquid_glass_nav_bar")
                 )
             }
+
+            if (!hasFullScreenOverlay) {
+                PixgramMediaBarAndFloatingHost(
+                    enabled = mediaDockEnabled,
+                    mode = mediaDockMode,
+                    activeChannel = activeMediaChannel,
+                    posts = readyState?.feedPosts ?: emptyList(),
+                    stories = readyState?.stories ?: emptyList(),
+                    bottomClearance = if (liquidGlassNavEnabled) 90.dp else 68.dp,
+                    onSelectChannel = { activeMediaChannel = it },
+                    onOpenChannel = { channel ->
+                        when (channel) {
+                            QuickMediaChannel.PHOTOS, QuickMediaChannel.VIDEOS -> onSelectTab(PixgramTab.HOME)
+                            QuickMediaChannel.SHORTS -> onSelectTab(PixgramTab.SHORTS)
+                            QuickMediaChannel.STORIES -> {
+                                libraryInitialSection = LibrarySection.STORIES_ARCHIVE
+                                onSelectTab(PixgramTab.LIBRARY)
+                            }
+                            QuickMediaChannel.LIVE -> extraTools.openGoLive(LiveBroadcastMode.CAMERA)
+                        }
+                    },
+                    onChangeMode = { newMode -> prefsStore.setMediaDockMode(newMode.key) },
+                    onDismiss = { prefsStore.setMediaDockEnabled(false) }
+                )
+            }
             }
         }
 
@@ -3449,6 +3554,10 @@ private fun PixgramMainShell(
                     onSetLiquidGlassNav = prefsStore::setLiquidGlassNavEnabled,
                     isDuotoneIcons = duotoneIconsEnabled,
                     onSetDuotoneIcons = prefsStore::setDuotoneIconsEnabled,
+                    isMediaDockEnabled = mediaDockEnabled,
+                    onSetMediaDockEnabled = prefsStore::setMediaDockEnabled,
+                    mediaDockMode = mediaDockModeKey,
+                    onSetMediaDockMode = prefsStore::setMediaDockMode,
                     onToggleIncognito = prefsStore::setIncognitoEnabled,
                     onSetPrivateAccount = viewModel::setAccountPrivacy,
                     onSetPushNotificationsEnabled = prefsStore::setPushNotificationsEnabled,

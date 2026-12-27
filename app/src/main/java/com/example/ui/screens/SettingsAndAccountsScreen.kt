@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhoneIphone
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -106,6 +107,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.AuthErrorResult
 import com.example.auth.AuthManager
+import com.example.crash.CrashRecoveryStore
 import com.example.data.StarterShowcase
 import com.example.data.local.AccountPreferencesStore
 import com.example.data.model.AccountStandingSummary
@@ -113,12 +115,14 @@ import com.example.data.model.RememberedAccount
 import com.example.data.model.UserProfile
 import com.example.data.social.SocialImportPlatform
 import com.example.ui.PixgramTab
+import com.example.ui.components.DeviceErrorRecoverySettingsSection
 import com.example.ui.components.DuotoneHomeNavIcon
 import com.example.ui.components.DuotoneIconBox
 import com.example.ui.components.DuotoneLibraryNavIcon
 import com.example.ui.components.DuotoneNotificationsNavIcon
 import com.example.ui.components.DuotoneShortsNavIcon
 import com.example.ui.components.DuotoneSubscriptionsNavIcon
+import com.example.ui.components.MediaDockMode
 import com.example.ui.components.NotificationStatusCard
 import com.example.ui.components.PixgramBottomBar
 import com.example.ui.components.PixgramMediaImage
@@ -153,6 +157,10 @@ fun SettingsAndAccountsScreen(
     onSetLiquidGlassNav: (Boolean) -> Unit = {},
     isDuotoneIcons: Boolean = true,
     onSetDuotoneIcons: (Boolean) -> Unit = {},
+    isMediaDockEnabled: Boolean = true,
+    onSetMediaDockEnabled: (Boolean) -> Unit = {},
+    mediaDockMode: String = MediaDockMode.DOCKED_BAR.key,
+    onSetMediaDockMode: (String) -> Unit = {},
     onOpenNotificationsCenter: (() -> Unit)? = null,
     onOpenSignInPage: (() -> Unit)? = null,
     onOpenCreateAccount: (() -> Unit)? = null,
@@ -436,6 +444,30 @@ fun SettingsAndAccountsScreen(
                         DuotoneIconsSection(
                             isDuotoneIcons = isDuotoneIcons,
                             onSetDuotoneIcons = onSetDuotoneIcons
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    }
+
+                    item(key = "media_dock_mode_section") {
+                        MediaDockModeSection(
+                            isEnabled = isMediaDockEnabled,
+                            onSetEnabled = onSetMediaDockEnabled,
+                            mode = MediaDockMode.fromKey(mediaDockMode),
+                            onSetMode = { newMode -> onSetMediaDockMode(newMode.key) }
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    }
+
+                    item(key = "device_error_recovery_section") {
+                        DeviceErrorRecoverySettingsSection(
+                            onPreviewDialog = { brand, reason ->
+                                CrashRecoveryStore.showRecoveryDialog(
+                                    context = context,
+                                    brand = brand,
+                                    reason = reason,
+                                    persist = false
+                                )
+                            }
                         )
                         HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     }
@@ -2070,6 +2102,148 @@ private fun DuotoneIconsSection(
                             .weight(1f)
                             .height(48.dp)
                             .testTag("settings_icon_style_classic_chip")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaDockModeSection(
+    isEnabled: Boolean,
+    onSetEnabled: (Boolean) -> Unit,
+    mode: MediaDockMode,
+    onSetMode: (MediaDockMode) -> Unit
+) {
+    val palette = PixgramTheme.palette
+    val isFloating = mode == MediaDockMode.FLOATING_WINDOW
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("settings_media_dock_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.media_dock_section_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.mutedInk,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = palette.surfaceElevated,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.75.dp, palette.hairline, RoundedCornerShape(14.dp))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSetEnabled(!isEnabled) }
+                        .testTag("settings_media_dock_row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DuotoneIconBox(
+                        icon = if (isFloating) Icons.Outlined.PictureInPictureAlt else Icons.Outlined.ViewAgenda,
+                        contentDescription = stringResource(R.string.media_dock_title),
+                        accentColor = palette.actionBlue,
+                        classicTint = palette.ink,
+                        containerSize = 38.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.media_dock_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isFloating) {
+                                stringResource(R.string.media_dock_floating_desc)
+                            } else {
+                                stringResource(R.string.media_dock_bar_desc)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.mutedInk
+                        )
+                        Text(
+                            text = stringResource(R.string.media_dock_channels_summary),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.actionBlue,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = isEnabled,
+                        onCheckedChange = onSetEnabled,
+                        modifier = Modifier.testTag("settings_media_dock_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !isFloating,
+                        onClick = {
+                            onSetEnabled(true)
+                            onSetMode(MediaDockMode.DOCKED_BAR)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.ViewAgenda,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.media_dock_bar_label)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = palette.ink,
+                            selectedLabelColor = palette.canvas,
+                            selectedLeadingIconColor = palette.canvas
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_media_dock_bar_chip")
+                    )
+                    FilterChip(
+                        selected = isFloating,
+                        onClick = {
+                            onSetEnabled(true)
+                            onSetMode(MediaDockMode.FLOATING_WINDOW)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureInPictureAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.media_dock_floating_label)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = palette.ink,
+                            selectedLabelColor = palette.canvas,
+                            selectedLeadingIconColor = palette.canvas
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_media_dock_floating_chip")
                     )
                 }
             }

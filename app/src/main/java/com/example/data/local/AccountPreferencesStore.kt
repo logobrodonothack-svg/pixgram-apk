@@ -68,6 +68,14 @@ class AccountPreferencesStore(context: Context) {
     private val _duotoneIconsEnabled = MutableStateFlow(prefs.getBoolean(KEY_DUOTONE_ICONS, true))
     val duotoneIconsEnabled: StateFlow<Boolean> = _duotoneIconsEnabled.asStateFlow()
 
+    private val _mediaDockEnabled = MutableStateFlow(prefs.getBoolean(KEY_MEDIA_DOCK_ENABLED, true))
+    val mediaDockEnabled: StateFlow<Boolean> = _mediaDockEnabled.asStateFlow()
+
+    private val _mediaDockMode = MutableStateFlow(
+        prefs.getString(KEY_MEDIA_DOCK_MODE, "docked_bar") ?: "docked_bar"
+    )
+    val mediaDockMode: StateFlow<String> = _mediaDockMode.asStateFlow()
+
     private val _snoozedUpdateVersion = MutableStateFlow(
         prefs.getString(KEY_SNOOZED_UPDATE_VERSION, "") ?: ""
     )
@@ -1026,6 +1034,17 @@ class AccountPreferencesStore(context: Context) {
         _duotoneIconsEnabled.value = enabled
     }
 
+    fun setMediaDockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MEDIA_DOCK_ENABLED, enabled).apply()
+        _mediaDockEnabled.value = enabled
+    }
+
+    fun setMediaDockMode(modeKey: String) {
+        val clean = if (modeKey == "floating_window") "floating_window" else "docked_bar"
+        prefs.edit().putString(KEY_MEDIA_DOCK_MODE, clean).apply()
+        _mediaDockMode.value = clean
+    }
+
     fun snoozeAppUpdate(version: String = CURRENT_APP_UPDATE_VERSION) {
         val clean = version.trim().ifEmpty { CURRENT_APP_UPDATE_VERSION }
         prefs.edit().putString(KEY_SNOOZED_UPDATE_VERSION, clean).apply()
@@ -1838,6 +1857,8 @@ class AccountPreferencesStore(context: Context) {
         private const val KEY_SUSPENSION_STATUS = "account_suspension_status"
         private const val KEY_LIQUID_GLASS_NAV = "liquid_glass_nav_enabled"
         private const val KEY_DUOTONE_ICONS = "duotone_icons_enabled"
+        private const val KEY_MEDIA_DOCK_ENABLED = "media_dock_enabled"
+        private const val KEY_MEDIA_DOCK_MODE = "media_dock_mode"
         private const val KEY_CURRENT_DEVICE_ID = "current_device_id"
         private const val KEY_LOGIN_DEVICE_SESSIONS = "login_device_sessions"
         private const val KEY_ACTIVE_SESSION_UID = "active_signed_in_uid"
