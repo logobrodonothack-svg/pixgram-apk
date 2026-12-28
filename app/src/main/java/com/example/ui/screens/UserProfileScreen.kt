@@ -82,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +130,8 @@ data class ProfileRouteTarget(
     val avatarKey: String,
     val bio: String = "",
     val bannerImageKey: String = "",
-    val isOwnProfile: Boolean = false
+    val isOwnProfile: Boolean = false,
+    val isSuspended: Boolean = false
 )
 
 @Composable
@@ -203,11 +205,14 @@ fun UserProfileScreen(
     onOpenPlaylist: ((UserPlaylistRecord) -> Unit)? = null,
     onAddToPlaylist: ((FeedPost) -> Unit)? = null,
     onOpenWatchUpNext: ((FeedPost) -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
+    onOpenSupportUrl: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val palette = PixgramTheme.palette
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
@@ -215,6 +220,37 @@ fun UserProfileScreen(
         ownProfile.username
     } else {
         target.handle
+    }
+
+    if (isAccountHandleSuspended(
+            handle = resolvedHandle,
+            isOwnProfile = target.isOwnProfile,
+            accountStanding = accountStanding,
+            explicitSuspended = target.isSuspended
+        )
+    ) {
+        SuspendedAccountProfileScreen(
+            handle = resolvedHandle,
+            displayName = if (target.isOwnProfile && ownProfile != null) {
+                ownProfile.displayName
+            } else {
+                target.displayName
+            },
+            rulesUrl = GOOGLE_ACCOUNT_YOUTUBE_HELP_URL,
+            isOwnProfile = target.isOwnProfile,
+            onBack = onBack,
+            onOpenSearch = onOpenSearch,
+            onOpenRules = { url ->
+                if (onOpenSupportUrl != null) {
+                    onOpenSupportUrl(url)
+                } else {
+                    runCatching { uriHandler.openUri(url) }
+                }
+            },
+            onOpenAppeal = onOpenAccountStatus,
+            modifier = modifier
+        )
+        return
     }
     val resolvedName = if (target.isOwnProfile && ownProfile != null) {
         ownProfile.displayName

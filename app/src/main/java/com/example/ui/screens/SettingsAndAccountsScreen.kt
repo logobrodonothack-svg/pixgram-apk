@@ -107,7 +107,6 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.AuthErrorResult
 import com.example.auth.AuthManager
-import com.example.crash.CrashRecoveryStore
 import com.example.data.StarterShowcase
 import com.example.data.local.AccountPreferencesStore
 import com.example.data.model.AccountStandingSummary
@@ -115,7 +114,6 @@ import com.example.data.model.RememberedAccount
 import com.example.data.model.UserProfile
 import com.example.data.social.SocialImportPlatform
 import com.example.ui.PixgramTab
-import com.example.ui.components.DeviceErrorRecoverySettingsSection
 import com.example.ui.components.DuotoneHomeNavIcon
 import com.example.ui.components.DuotoneIconBox
 import com.example.ui.components.DuotoneLibraryNavIcon
@@ -454,20 +452,6 @@ fun SettingsAndAccountsScreen(
                             onSetEnabled = onSetMediaDockEnabled,
                             mode = MediaDockMode.fromKey(mediaDockMode),
                             onSetMode = { newMode -> onSetMediaDockMode(newMode.key) }
-                        )
-                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
-                    }
-
-                    item(key = "device_error_recovery_section") {
-                        DeviceErrorRecoverySettingsSection(
-                            onPreviewDialog = { brand, reason ->
-                                CrashRecoveryStore.showRecoveryDialog(
-                                    context = context,
-                                    brand = brand,
-                                    reason = reason,
-                                    persist = false
-                                )
-                            }
                         )
                         HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     }

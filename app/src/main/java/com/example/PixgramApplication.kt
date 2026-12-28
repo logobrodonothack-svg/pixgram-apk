@@ -2,14 +2,12 @@ package com.example
 
 import android.app.Application
 import android.util.Log
-import com.example.crash.CrashRecoveryStore
 import com.example.notifications.PixgramNotificationManager
 import com.google.firebase.FirebaseApp
 
 class PixgramApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        CrashRecoveryStore.installGlobalHandler(this)
         runCatching {
             if (FirebaseApp.getApps(this).isEmpty()) {
                 FirebaseApp.initializeApp(this)

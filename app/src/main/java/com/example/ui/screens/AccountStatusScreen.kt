@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Copyright
+import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -90,6 +91,8 @@ fun AccountStatusScreen(
     onResolveStrike: (strikeId: String) -> Unit,
     onCompleteCopyrightSchool: () -> Unit,
     onOpenAccountRecovery: (() -> Unit)? = null,
+    profileHandle: String = "",
+    onViewSuspendedProfilePage: (() -> Unit)? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -325,6 +328,34 @@ fun AccountStatusScreen(
                                         Text(
                                             text = stringResource(R.string.open_account_recovery_appeal_action),
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+
+                                if (standing.isSuspended && onViewSuspendedProfilePage != null) {
+                                    val cleanHandle = normalizeProfileHandle(
+                                        profileHandle.ifBlank { accountLabel.substringBefore("@") }
+                                    ).ifBlank { "username" }
+                                    OutlinedButton(
+                                        onClick = onViewSuspendedProfilePage,
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, palette.hairline),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("account_status_view_suspended_profile_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PersonOff,
+                                            contentDescription = null,
+                                            tint = palette.ink,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.profile_suspended_view_page_action, cleanHandle),
+                                            color = palette.ink,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                                         )
                                     }
                                 }

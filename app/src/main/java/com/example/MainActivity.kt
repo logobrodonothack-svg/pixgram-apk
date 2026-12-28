@@ -1,6 +1,5 @@
 package com.example
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -78,8 +77,6 @@ import com.example.data.model.UserProfile
 import com.example.data.model.buildStarterCreatorPlaylists
 import com.example.data.model.toPlaylistItemRecord
 import com.example.data.repository.PixgramRepository
-import com.example.crash.CrashRecoveryStore
-import com.example.crash.DeviceErrorReason
 import com.example.data.social.SocialImportPlatform
 import com.example.data.social.SocialImportRepository
 import com.example.data.spotify.SpotifyRepository
@@ -94,7 +91,6 @@ import com.example.ui.components.AddNoteSheet
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.ComposerMode
 import com.example.ui.components.CreateMediaOverlay
-import com.example.ui.components.DeviceErrorRecoveryDialogHost
 import com.example.ui.components.HolidayCountdownsSheet
 import com.example.ui.components.LocalPixgramBottomBarPadding
 import com.example.ui.components.LocalPixgramIconStyle
@@ -160,7 +156,9 @@ import com.example.ui.screens.TabAuthPage
 import com.example.ui.screens.UserProfileScreen
 import com.example.ui.screens.VoiceSearchScreen
 import com.example.ui.screens.YouTubeImportScreen
+import com.example.ui.screens.extractProfileHandleFromUri
 import com.example.ui.screens.launchAppUpdateInStore
+import com.example.ui.screens.normalizeProfileHandle
 import com.example.ui.theme.PixgramTheme
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -189,6 +187,7 @@ class MainActivity : ComponentActivity() {
     private val _sharedSocialIntent = MutableStateFlow<SharedSocialLinkIntent?>(null)
     private val _sharedMediaUri = MutableStateFlow<Uri?>(null)
     private val _sharedMediaUris = MutableStateFlow<List<Uri>>(emptyList())
+    private val _profileDeepLinkHandle = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,6 +202,7 @@ class MainActivity : ComponentActivity() {
                 val pendingSharedSocial by _sharedSocialIntent.asStateFlow().collectAsStateWithLifecycle()
                 val pendingSharedMedia by _sharedMediaUri.asStateFlow().collectAsStateWithLifecycle()
                 val pendingSharedMediaList by _sharedMediaUris.asStateFlow().collectAsStateWithLifecycle()
+                val pendingProfileHandle by _profileDeepLinkHandle.asStateFlow().collectAsStateWithLifecycle()
                 AppNavigation(
                     spotifyCallbackUri = pendingSpotifyUri,
                     onConsumeSpotifyCallback = { _spotifyCallbackUri.value = null },
@@ -213,7 +213,9 @@ class MainActivity : ComponentActivity() {
                     sharedMediaUri = pendingSharedMedia,
                     onConsumeSharedMedia = { _sharedMediaUri.value = null },
                     sharedMediaUris = pendingSharedMediaList,
-                    onConsumeSharedMediaList = { _sharedMediaUris.value = emptyList() }
+                    onConsumeSharedMediaList = { _sharedMediaUris.value = emptyList() },
+                    profileDeepLinkHandle = pendingProfileHandle,
+                    onConsumeProfileDeepLink = { _profileDeepLinkHandle.value = null }
                 )
             }
         }
@@ -229,6 +231,10 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data
         if (data != null && data.scheme == "pixgram" && data.host == "spotify-callback") {
             _spotifyCallbackUri.value = data
+        }
+        val profileHandle = extractProfileHandleFromUri(data)
+        if (!profileHandle.isNullOrBlank()) {
+            _profileDeepLinkHandle.value = profileHandle
         }
         if (intent?.action == Intent.ACTION_SEND) {
             val mimeType = intent.type.orEmpty()
@@ -290,7 +296,9 @@ fun AppNavigation(
     sharedMediaUri: Uri? = null,
     onConsumeSharedMedia: () -> Unit = {},
     sharedMediaUris: List<Uri> = emptyList(),
-    onConsumeSharedMediaList: () -> Unit = {}
+    onConsumeSharedMediaList: () -> Unit = {},
+    profileDeepLinkHandle: String? = null,
+    onConsumeProfileDeepLink: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -315,14 +323,10 @@ fun AppNavigation(
     val isIncognito by prefsStore.incognitoEnabled.collectAsStateWithLifecycle()
     val duotoneIconsEnabled by prefsStore.duotoneIconsEnabled.collectAsStateWithLifecycle()
     val rememberedAccounts by prefsStore.rememberedAccounts.collectAsStateWithLifecycle()
-    val activeCrashReport by CrashRecoveryStore.activeReport.collectAsStateWithLifecycle()
     var activeTab by remember { mutableStateOf(PixgramTab.HOME) }
     var libraryResetNonce by remember { mutableIntStateOf(0) }
     var startupDisabledMessage by remember { mutableStateOf<String?>(null) }
     var startupSessionExpiredMessage by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(context) {
-        CrashRecoveryStore.loadPendingReport(context)
-    }
     val handleSelectTab: (PixgramTab) -> Unit = { tab ->
         if (tab == PixgramTab.LIBRARY && activeTab == PixgramTab.LIBRARY) {
             libraryResetNonce += 1
@@ -411,7 +415,9 @@ fun AppNavigation(
                 onConsumeSharedMediaList = onConsumeSharedMediaList,
                 selectedTab = activeTab,
                 libraryResetNonce = libraryResetNonce,
-                onSelectTab = handleSelectTab
+                onSelectTab = handleSelectTab,
+                profileDeepLinkHandle = profileDeepLinkHandle,
+                onConsumeProfileDeepLink = onConsumeProfileDeepLink
             )
         } else {
             key(user.uid) {
@@ -442,37 +448,12 @@ fun AppNavigation(
                     onConsumeSharedMediaList = onConsumeSharedMediaList,
                     selectedTab = activeTab,
                     libraryResetNonce = libraryResetNonce,
-                    onSelectTab = handleSelectTab
+                    onSelectTab = handleSelectTab,
+                    profileDeepLinkHandle = profileDeepLinkHandle,
+                    onConsumeProfileDeepLink = onConsumeProfileDeepLink
                 )
             }
         }
-        DeviceErrorRecoveryDialogHost(
-            report = activeCrashReport,
-            onDismiss = {
-                CrashRecoveryStore.clearPendingReport(context)
-            },
-            onTryAgain = { report ->
-                if (report.reason == DeviceErrorReason.NO_INTERNET && !isNetworkAvailable(context)) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.device_error_still_offline_notice),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    CrashRecoveryStore.clearPendingReport(context)
-                    libraryResetNonce += 1
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.device_error_retry_notice),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            },
-            onCloseApp = {
-                CrashRecoveryStore.clearPendingReport(context)
-                (context as? Activity)?.finishAffinity()
-            }
-        )
     }
 }
 
@@ -495,7 +476,9 @@ private fun GuestMainShell(
     onConsumeSharedMediaList: () -> Unit,
     selectedTab: PixgramTab,
     libraryResetNonce: Int = 0,
-    onSelectTab: (PixgramTab) -> Unit
+    onSelectTab: (PixgramTab) -> Unit,
+    profileDeepLinkHandle: String? = null,
+    onConsumeProfileDeepLink: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = PixgramTheme.palette
@@ -620,6 +603,23 @@ private fun GuestMainShell(
     LaunchedEffect(libraryResetNonce) {
         if (libraryResetNonce > 0) {
             libraryInitialSection = null
+        }
+    }
+    LaunchedEffect(profileDeepLinkHandle) {
+        val raw = profileDeepLinkHandle?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            val clean = normalizeProfileHandle(raw)
+            if (clean.isNotEmpty()) {
+                val isOwn = clean.equals("guest", ignoreCase = true)
+                activeProfileRoute = ProfileRouteTarget(
+                    handle = clean,
+                    displayName = clean,
+                    avatarKey = "",
+                    isOwnProfile = isOwn,
+                    isSuspended = isOwn && guestStanding.isSuspended
+                )
+            }
+            onConsumeProfileDeepLink()
         }
     }
     val onGuestVotePoll: (StorySlide, String) -> Unit = { slide, option ->
@@ -1788,6 +1788,20 @@ private fun GuestMainShell(
                     onAddToPlaylist = { post -> guestSaveToPlaylistTarget = post.toPlaylistItemRecord() },
                     onOpenWatchUpNext = { post ->
                         guestWatchUpNextState = Triple(post.toPlaylistItemRecord(), emptyList(), true)
+                    },
+                    accountStanding = guestStanding,
+                    onOpenAccountStatus = {
+                        activeProfileRoute = null
+                        showAccountStatusPage = true
+                    },
+                    onOpenSearch = {
+                        activeProfileRoute = null
+                        showSearchPage = true
+                    },
+                    onOpenSupportUrl = { url ->
+                        supportWebTitle = context.getString(R.string.support_page_title)
+                        supportWebUrl = url
+                        showSupportWebPage = true
                     }
                 )
             }
@@ -1875,6 +1889,17 @@ private fun GuestMainShell(
                     onOpenAccountRecovery = {
                         showAccountStatusPage = false
                         showAccountRecoveryPage = true
+                    },
+                    profileHandle = "guest",
+                    onViewSuspendedProfilePage = {
+                        showAccountStatusPage = false
+                        activeProfileRoute = ProfileRouteTarget(
+                            handle = "guest",
+                            displayName = "Guest",
+                            avatarKey = "",
+                            isOwnProfile = true,
+                            isSuspended = true
+                        )
                     },
                     onBack = { showAccountStatusPage = false }
                 )
@@ -2221,7 +2246,9 @@ private fun PixgramMainShell(
     onConsumeSharedMediaList: () -> Unit,
     selectedTab: PixgramTab,
     libraryResetNonce: Int = 0,
-    onSelectTab: (PixgramTab) -> Unit
+    onSelectTab: (PixgramTab) -> Unit,
+    profileDeepLinkHandle: String? = null,
+    onConsumeProfileDeepLink: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -2426,6 +2453,27 @@ private fun PixgramMainShell(
     LaunchedEffect(communityActionRateLimitPrompt == null) {
         if (communityActionRateLimitPrompt == null) {
             showCommunityLimitVerificationDialog = false
+        }
+    }
+
+    LaunchedEffect(profileDeepLinkHandle) {
+        val raw = profileDeepLinkHandle?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            val clean = normalizeProfileHandle(raw)
+            if (clean.isNotEmpty()) {
+                val ownHandle = uiState.let {
+                    if (it is FeedUiState.Ready) it.profile?.username.orEmpty() else ""
+                }
+                val isOwn = clean.equals(ownHandle, ignoreCase = true)
+                activeProfileRoute = ProfileRouteTarget(
+                    handle = clean,
+                    displayName = clean,
+                    avatarKey = "",
+                    isOwnProfile = isOwn,
+                    isSuspended = isOwn && accountStanding.isSuspended
+                )
+            }
+            onConsumeProfileDeepLink()
         }
     }
 
@@ -3464,6 +3512,15 @@ private fun PixgramMainShell(
                             onOpenWatchUpNext = { post ->
                                 viewModel.recordWatchHistory(post)
                                 watchUpNextState = Triple(post.toPlaylistItemRecord(), emptyList(), true)
+                            },
+                            onOpenSearch = {
+                                activeProfileRoute = null
+                                showSearchPage = true
+                            },
+                            onOpenSupportUrl = { url ->
+                                supportWebTitle = context.getString(R.string.support_page_title)
+                                supportWebUrl = url
+                                showSupportWebPage = true
                             }
                         )
                     }
@@ -4024,6 +4081,16 @@ private fun PixgramMainShell(
                     linkedTvSessions = linkedTvSessions,
                     showAccountStatusPage = showAccountStatusPage,
                     onSetShowAccountStatusPage = { showAccountStatusPage = it },
+                    onViewSuspendedProfilePage = { handle ->
+                        showAccountStatusPage = false
+                        activeProfileRoute = ProfileRouteTarget(
+                            handle = normalizeProfileHandle(handle).ifBlank { "username" },
+                            displayName = readyState.profile?.displayName.orEmpty().ifBlank { handle },
+                            avatarKey = readyState.profile?.avatarKey.orEmpty(),
+                            isOwnProfile = true,
+                            isSuspended = true
+                        )
+                    },
                     showAccountRecoveryPage = showAccountRecoveryPage,
                     onSetShowAccountRecoveryPage = { showAccountRecoveryPage = it },
                     showSupportWebPage = showSupportWebPage,
@@ -4661,6 +4728,7 @@ private fun MainSecondaryPagesOverlay(
     linkedTvSessions: List<com.example.data.local.LoginDeviceSession>,
     showAccountStatusPage: Boolean,
     onSetShowAccountStatusPage: (Boolean) -> Unit,
+    onViewSuspendedProfilePage: (String) -> Unit = {},
     showAccountRecoveryPage: Boolean,
     onSetShowAccountRecoveryPage: (Boolean) -> Unit,
     showSupportWebPage: Boolean,
@@ -4707,6 +4775,15 @@ private fun MainSecondaryPagesOverlay(
             onOpenAccountRecovery = {
                 onSetShowAccountStatusPage(false)
                 onSetShowAccountRecoveryPage(true)
+            },
+            profileHandle = state.profile?.username.orEmpty().ifBlank {
+                accountIdentifier.substringBefore("@")
+            },
+            onViewSuspendedProfilePage = {
+                val handle = state.profile?.username.orEmpty().ifBlank {
+                    accountIdentifier.substringBefore("@")
+                }
+                onViewSuspendedProfilePage(handle)
             },
             onBack = { onSetShowAccountStatusPage(false) }
         )
