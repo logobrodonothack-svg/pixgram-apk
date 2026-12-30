@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.StarterShowcase
+import com.example.data.model.AccountStandingSummary
 import com.example.data.model.FeedPost
 import com.example.data.model.ImportedSoundItem
 import com.example.data.model.MAX_PROFILE_LINKS
@@ -75,12 +76,17 @@ import com.example.data.model.ProfileLinkItem
 import com.example.data.model.UserProfile
 import com.example.data.model.sanitizeProfileLinks
 import com.example.data.spotify.SpotifyTrackItem
+import com.example.ui.components.EditErrorReason
 import com.example.ui.components.PixgramMediaImage
 import com.example.ui.components.ProfileLinksEditorCard
 import com.example.ui.components.ProfileMusicDraft
 import com.example.ui.components.ProfileMusicEditorCard
+import com.example.ui.components.UnableToEditDialog
 import com.example.ui.components.encodeAvatarPhotoForFirestore
 import com.example.ui.components.encodeBannerPhotoForFirestore
+import com.example.ui.components.isNetworkAvailable
+import com.example.ui.components.requiresSecurityCheckToEdit
+import com.example.ui.components.resolveEditErrorReason
 import com.example.ui.theme.PixgramTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -107,6 +113,8 @@ fun EditProfileScreen(
         onDone: (Boolean) -> Unit
     ) -> Unit,
     onUpdatePostCaption: (postId: String, caption: String, onDone: (Boolean) -> Unit) -> Unit,
+    accountStanding: AccountStandingSummary? = null,
+    onGoToPixgramSecurity: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -158,6 +166,49 @@ fun EditProfileScreen(
     }
     var isSaving by remember { mutableStateOf(false) }
     var editingPostTarget by remember { mutableStateOf<FeedPost?>(null) }
+    var unableToEditReason by remember { mutableStateOf<EditErrorReason?>(null) }
+    var retryEditAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val submitProfileSave: () -> Unit = save@{
+        val attempt: () -> Unit = {
+            isSaving = true
+            onSaveProfile(
+                username,
+                displayName,
+                bio,
+                selectedAvatarKey,
+                imageCaption,
+                selectedBannerKey,
+                profileLinks,
+                profileMusicDraft
+            ) { ok ->
+                isSaving = false
+                if (ok) {
+                    unableToEditReason = null
+                    retryEditAction = null
+                    onDismiss()
+                } else {
+                    unableToEditReason = resolveEditErrorReason(
+                        isOnline = isNetworkAvailable(context),
+                        errorMessage = "server error",
+                        requiresSecurityCheck = requiresSecurityCheckToEdit(accountStanding)
+                    )
+                }
+            }
+        }
+        if (requiresSecurityCheckToEdit(accountStanding)) {
+            retryEditAction = null
+            unableToEditReason = EditErrorReason.SECURITY_CHECK
+            return@save
+        }
+        if (!isNetworkAvailable(context)) {
+            retryEditAction = attempt
+            unableToEditReason = EditErrorReason.NO_INTERNET
+            return@save
+        }
+        retryEditAction = attempt
+        attempt()
+    }
 
     val avatarPresets = remember {
         listOf(
@@ -249,22 +300,7 @@ fun EditProfileScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Button(
-                    onClick = {
-                        isSaving = true
-                        onSaveProfile(
-                            username,
-                            displayName,
-                            bio,
-                            selectedAvatarKey,
-                            imageCaption,
-                            selectedBannerKey,
-                            profileLinks,
-                            profileMusicDraft
-                        ) { ok ->
-                            isSaving = false
-                            if (ok) onDismiss()
-                        }
-                    },
+                    onClick = submitProfileSave,
                     enabled = !isSaving && displayName.isNotBlank(),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
@@ -817,10 +853,32 @@ fun EditProfileScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        isUpdatingCaption = true
-                        onUpdatePostCaption(postToEdit.id, newCaption) { ok ->
-                            isUpdatingCaption = false
-                            if (ok) editingPostTarget = null
+                        val attempt: () -> Unit = {
+                            isUpdatingCaption = true
+                            onUpdatePostCaption(postToEdit.id, newCaption) { ok ->
+                                isUpdatingCaption = false
+                                if (ok) {
+                                    unableToEditReason = null
+                                    retryEditAction = null
+                                    editingPostTarget = null
+                                } else {
+                                    unableToEditReason = resolveEditErrorReason(
+                                        isOnline = isNetworkAvailable(context),
+                                        errorMessage = "server error",
+                                        requiresSecurityCheck = requiresSecurityCheckToEdit(accountStanding)
+                                    )
+                                }
+                            }
+                        }
+                        if (requiresSecurityCheckToEdit(accountStanding)) {
+                            retryEditAction = null
+                            unableToEditReason = EditErrorReason.SECURITY_CHECK
+                        } else if (!isNetworkAvailable(context)) {
+                            retryEditAction = attempt
+                            unableToEditReason = EditErrorReason.NO_INTERNET
+                        } else {
+                            retryEditAction = attempt
+                            attempt()
                         }
                     },
                     enabled = !isUpdatingCaption,
@@ -838,6 +896,37 @@ fun EditProfileScreen(
                     enabled = !isUpdatingCaption
                 ) {
                     Text(stringResource(R.string.cancel_action), color = palette.mutedInk)
+                }
+            }
+        )
+    }
+
+    val activeEditError = unableToEditReason
+    if (activeEditError != null) {
+        UnableToEditDialog(
+            accountName = displayName.ifBlank { profile?.displayName }.orEmpty().ifBlank { null },
+            reason = activeEditError,
+            onCancel = {
+                unableToEditReason = null
+                retryEditAction = null
+            },
+            onGoToPixgram = {
+                unableToEditReason = null
+                retryEditAction = null
+                if (onGoToPixgramSecurity != null) {
+                    onGoToPixgramSecurity()
+                } else {
+                    onDismiss()
+                }
+            },
+            onTryAgain = retryEditAction?.let { retry ->
+                {
+                    if (!isNetworkAvailable(context)) {
+                        unableToEditReason = EditErrorReason.NO_INTERNET
+                    } else {
+                        unableToEditReason = null
+                        retry()
+                    }
                 }
             }
         )

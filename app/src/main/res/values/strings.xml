@@ -946,4 +946,9 @@
     <string name="profile_suspended_avatar_cd">Suspended account avatar</string>
     <string name="profile_suspended_view_page_action">View /u/%1$s page</string>
     <string name="profile_suspended_appeal_action">Account status &amp; appeal</string>
+    <string name="unable_to_edit_title">Unable to edit</string>
+    <string name="unable_to_edit_security_check_message">A security check for on Pixgram is required to proceed.</string>
+    <string name="unable_to_edit_security_check_message_for_account">A security check for %1$s on Pixgram is required to proceed.</string>
+    <string name="unable_to_edit_cancel_action">CANCEL</string>
+    <string name="unable_to_edit_go_to_pixgram_action">GO TO PIXGRAM</string>
 </resources>

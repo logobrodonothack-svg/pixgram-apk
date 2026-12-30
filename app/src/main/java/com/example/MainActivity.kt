@@ -3911,6 +3911,11 @@ private fun PixgramMainShell(
                         )
                     },
                     onUpdatePostCaption = viewModel::updatePostCaption,
+                    accountStanding = accountStanding,
+                    onGoToPixgramSecurity = {
+                        showEditProfilePage = false
+                        showAccountStatusPage = true
+                    },
                     onDismiss = { showEditProfilePage = false }
                 )
             }
