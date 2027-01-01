@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +74,7 @@ import com.example.data.model.CopyrightStrikeLevel
 import com.example.data.model.CopyrightStrikeRecord
 import com.example.data.model.CopyrightStrikeResolutionState
 import com.example.data.model.MAX_COPYRIGHT_STRIKES
+import com.example.ui.components.SuspendedAccountDialog
 import com.example.ui.theme.BrandCoral
 import com.example.ui.theme.PixgramTheme
 import com.example.ui.theme.StandingGreen
@@ -99,8 +102,10 @@ fun AccountStatusScreen(
     BackHandler(onBack = onBack)
 
     val palette = PixgramTheme.palette
+    val uriHandler = LocalUriHandler.current
     var disputingStrike by remember { mutableStateOf<CopyrightStrikeRecord?>(null) }
     var disputeNote by remember { mutableStateOf("") }
+    var showSuspendedNoticeDialog by remember { mutableStateOf(false) }
 
     val accentColor: Color = when (standing.level) {
         CopyrightStrikeLevel.NONE -> StandingGreen
@@ -256,7 +261,10 @@ fun AccountStatusScreen(
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
                                                     color = palette.badgeRed,
-                                                    modifier = Modifier.testTag("account_status_suspended_badge")
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .clickable { showSuspendedNoticeDialog = true }
+                                                        .testTag("account_status_suspended_badge")
                                                 ) {
                                                     Text(
                                                         text = stringResource(R.string.suspended_account_badge),
@@ -709,6 +717,20 @@ fun AccountStatusScreen(
                 ) {
                     Text(stringResource(R.string.cancel_action))
                 }
+            }
+        )
+    }
+
+    if (showSuspendedNoticeDialog) {
+        val cleanHandle = normalizeProfileHandle(
+            profileHandle.ifBlank { accountLabel.substringBefore("@") }
+        ).ifBlank { "username" }
+        SuspendedAccountDialog(
+            username = cleanHandle,
+            onDismiss = { showSuspendedNoticeDialog = false },
+            onGoToPixgram = { url ->
+                showSuspendedNoticeDialog = false
+                runCatching { uriHandler.openUri(url) }
             }
         )
     }

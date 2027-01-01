@@ -101,6 +101,7 @@ import com.example.ui.components.NotificationsOverlayScreen
 import com.example.ui.components.PageLoadingErrorCard
 import com.example.ui.components.PickedVisualMediaResult
 import com.example.ui.components.PixgramBottomBar
+import com.example.ui.components.resolveVisibleActiveTab
 import com.example.ui.components.PixgramIconStyle
 import com.example.ui.components.PixgramMediaBarAndFloatingHost
 import com.example.ui.components.PlaylistAndWatchOverlaysHost
@@ -144,6 +145,7 @@ import com.example.ui.screens.SearchProfileItem
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SelectedAudioTrack
 import com.example.ui.screens.SessionExpiredDialog
+import com.example.ui.screens.AllTabsHiddenPlaceholder
 import com.example.ui.screens.SettingsAndAccountsScreen
 import com.example.ui.screens.ShortsAnalyticsScreen
 import com.example.ui.screens.ShortsScreen
@@ -498,6 +500,38 @@ private fun GuestMainShell(
     val mediaDockEnabled by prefsStore.mediaDockEnabled.collectAsStateWithLifecycle()
     val mediaDockModeKey by prefsStore.mediaDockMode.collectAsStateWithLifecycle()
     val mediaDockMode = remember(mediaDockModeKey) { MediaDockMode.fromKey(mediaDockModeKey) }
+    val hideHomeTab by prefsStore.hideHomeTab.collectAsStateWithLifecycle()
+    val hideShortsTab by prefsStore.hideShortsTab.collectAsStateWithLifecycle()
+    val hideSubscriptionsTab by prefsStore.hideSubscriptionsTab.collectAsStateWithLifecycle()
+    val hideNotificationsTab by prefsStore.hideNotificationsTab.collectAsStateWithLifecycle()
+    val hideLibraryTab by prefsStore.hideLibraryTab.collectAsStateWithLifecycle()
+    val hiddenTabs = remember(hideHomeTab, hideShortsTab, hideSubscriptionsTab, hideNotificationsTab, hideLibraryTab) {
+        buildSet {
+            if (hideHomeTab) add(PixgramTab.HOME)
+            if (hideShortsTab) add(PixgramTab.SHORTS)
+            if (hideSubscriptionsTab) add(PixgramTab.SUBSCRIPTIONS)
+            if (hideNotificationsTab) add(PixgramTab.NOTIFICATIONS)
+            if (hideLibraryTab) add(PixgramTab.LIBRARY)
+        }
+    }
+    val onToggleHiddenTab: (PixgramTab, Boolean) -> Unit = { tab, hidden ->
+        when (tab) {
+            PixgramTab.HOME -> prefsStore.setHideHomeTab(hidden)
+            PixgramTab.SHORTS -> prefsStore.setHideShortsTab(hidden)
+            PixgramTab.SUBSCRIPTIONS -> prefsStore.setHideSubscriptionsTab(hidden)
+            PixgramTab.NOTIFICATIONS -> prefsStore.setHideNotificationsTab(hidden)
+            PixgramTab.LIBRARY -> prefsStore.setHideLibraryTab(hidden)
+        }
+    }
+    val allTabsHidden = hiddenTabs.size >= PixgramTab.entries.size
+    val onShowAllTabs: () -> Unit = {
+        PixgramTab.entries.forEach { onToggleHiddenTab(it, false) }
+    }
+    LaunchedEffect(hiddenTabs, selectedTab) {
+        if (selectedTab in hiddenTabs && !allTabsHidden) {
+            onSelectTab(resolveVisibleActiveTab(selectedTab, hiddenTabs))
+        }
+    }
     var activeMediaChannel by remember { mutableStateOf(QuickMediaChannel.VIDEOS) }
     val loginDeviceSessions by prefsStore.loginDeviceSessions.collectAsStateWithLifecycle()
     val webDesktopLayoutEnabled by prefsStore.webDesktopLayoutEnabled.collectAsStateWithLifecycle()
@@ -749,8 +783,9 @@ private fun GuestMainShell(
         BackHandler { onSelectTab(PixgramTab.HOME) }
     }
 
+    val showGuestBottomBar = !hasFullScreenOverlay && !allTabsHidden
     val guestDockedBarExtra = if (mediaDockEnabled && mediaDockMode == MediaDockMode.DOCKED_BAR && !hasFullScreenOverlay) 64.dp else 0.dp
-    val guestBottomOverlayPadding = (if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp) + guestDockedBarExtra
+    val guestBottomOverlayPadding = (if (liquidGlassNavEnabled && showGuestBottomBar) 96.dp else 0.dp) + guestDockedBarExtra
 
     CompositionLocalProvider(LocalPixgramBottomBarPadding provides guestBottomOverlayPadding) {
         Scaffold(
@@ -761,16 +796,17 @@ private fun GuestMainShell(
                 SnackbarHost(
                     hostState = guestSnackbarHostState,
                     modifier = Modifier.padding(
-                        bottom = if (liquidGlassNavEnabled && !hasFullScreenOverlay) 88.dp else 0.dp
+                        bottom = if (liquidGlassNavEnabled && showGuestBottomBar) 88.dp else 0.dp
                     )
                 )
             },
             bottomBar = {
-                if (!hasFullScreenOverlay && !liquidGlassNavEnabled) {
+                if (showGuestBottomBar && !liquidGlassNavEnabled) {
                     PixgramBottomBar(
                         selectedTab = selectedTab,
                         hasUnreadSubscriptions = true,
                         isLiquidGlass = false,
+                        hiddenTabs = hiddenTabs,
                         onSelectTab = onSelectTab
                     )
                 }
@@ -1134,12 +1170,20 @@ private fun GuestMainShell(
                 }
             }
 
-            if (liquidGlassNavEnabled && !hasFullScreenOverlay) {
+            if (allTabsHidden && !hasFullScreenOverlay) {
+                AllTabsHiddenPlaceholder(
+                    onShowAllTabs = onShowAllTabs,
+                    onOpenSettings = { showSettingsPage = true }
+                )
+            }
+
+            if (liquidGlassNavEnabled && showGuestBottomBar) {
                 PixgramBottomBar(
                     selectedTab = selectedTab,
                     hasUnreadSubscriptions = true,
                     isLiquidGlass = true,
                     useDarkGlass = selectedTab == PixgramTab.SHORTS,
+                    hiddenTabs = hiddenTabs,
                     onSelectTab = onSelectTab,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1259,6 +1303,8 @@ private fun GuestMainShell(
                     onSetMediaDockEnabled = prefsStore::setMediaDockEnabled,
                     mediaDockMode = mediaDockModeKey,
                     onSetMediaDockMode = prefsStore::setMediaDockMode,
+                    hiddenTabs = hiddenTabs,
+                    onToggleHiddenTab = onToggleHiddenTab,
                     onToggleIncognito = prefsStore::setIncognitoEnabled,
                     onSetPrivateAccount = { isPrivate ->
                         prefsStore.setPrivateAccountEnabled(isPrivate)
@@ -2339,6 +2385,38 @@ private fun PixgramMainShell(
     val mediaDockEnabled by prefsStore.mediaDockEnabled.collectAsStateWithLifecycle()
     val mediaDockModeKey by prefsStore.mediaDockMode.collectAsStateWithLifecycle()
     val mediaDockMode = remember(mediaDockModeKey) { MediaDockMode.fromKey(mediaDockModeKey) }
+    val hideHomeTab by prefsStore.hideHomeTab.collectAsStateWithLifecycle()
+    val hideShortsTab by prefsStore.hideShortsTab.collectAsStateWithLifecycle()
+    val hideSubscriptionsTab by prefsStore.hideSubscriptionsTab.collectAsStateWithLifecycle()
+    val hideNotificationsTab by prefsStore.hideNotificationsTab.collectAsStateWithLifecycle()
+    val hideLibraryTab by prefsStore.hideLibraryTab.collectAsStateWithLifecycle()
+    val hiddenTabs = remember(hideHomeTab, hideShortsTab, hideSubscriptionsTab, hideNotificationsTab, hideLibraryTab) {
+        buildSet {
+            if (hideHomeTab) add(PixgramTab.HOME)
+            if (hideShortsTab) add(PixgramTab.SHORTS)
+            if (hideSubscriptionsTab) add(PixgramTab.SUBSCRIPTIONS)
+            if (hideNotificationsTab) add(PixgramTab.NOTIFICATIONS)
+            if (hideLibraryTab) add(PixgramTab.LIBRARY)
+        }
+    }
+    val onToggleHiddenTab: (PixgramTab, Boolean) -> Unit = { tab, hidden ->
+        when (tab) {
+            PixgramTab.HOME -> prefsStore.setHideHomeTab(hidden)
+            PixgramTab.SHORTS -> prefsStore.setHideShortsTab(hidden)
+            PixgramTab.SUBSCRIPTIONS -> prefsStore.setHideSubscriptionsTab(hidden)
+            PixgramTab.NOTIFICATIONS -> prefsStore.setHideNotificationsTab(hidden)
+            PixgramTab.LIBRARY -> prefsStore.setHideLibraryTab(hidden)
+        }
+    }
+    val allTabsHidden = hiddenTabs.size >= PixgramTab.entries.size
+    val onShowAllTabs: () -> Unit = {
+        PixgramTab.entries.forEach { onToggleHiddenTab(it, false) }
+    }
+    LaunchedEffect(hiddenTabs, selectedTab) {
+        if (selectedTab in hiddenTabs && !allTabsHidden) {
+            onSelectTab(resolveVisibleActiveTab(selectedTab, hiddenTabs))
+        }
+    }
     var activeMediaChannel by remember { mutableStateOf(QuickMediaChannel.VIDEOS) }
     val loginDeviceSessions by prefsStore.loginDeviceSessions.collectAsStateWithLifecycle()
     val webDesktopLayoutEnabled by prefsStore.webDesktopLayoutEnabled.collectAsStateWithLifecycle()
@@ -2661,8 +2739,9 @@ private fun PixgramMainShell(
         safeStartShareChooser(context = context, shareText = shareText, chooserTitle = "Share post")
     }
 
+    val showMainBottomBar = !hasFullScreenOverlay && !allTabsHidden
     val mainDockedBarExtra = if (mediaDockEnabled && mediaDockMode == MediaDockMode.DOCKED_BAR && !hasFullScreenOverlay) 64.dp else 0.dp
-    val mainBottomOverlayPadding = (if (liquidGlassNavEnabled && !hasFullScreenOverlay) 96.dp else 0.dp) + mainDockedBarExtra
+    val mainBottomOverlayPadding = (if (liquidGlassNavEnabled && showMainBottomBar) 96.dp else 0.dp) + mainDockedBarExtra
 
     CompositionLocalProvider(LocalPixgramBottomBarPadding provides mainBottomOverlayPadding) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -2674,16 +2753,17 @@ private fun PixgramMainShell(
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier.padding(
-                        bottom = if (liquidGlassNavEnabled && !hasFullScreenOverlay) 88.dp else 0.dp
+                        bottom = if (liquidGlassNavEnabled && showMainBottomBar) 88.dp else 0.dp
                     )
                 )
             },
             bottomBar = {
-                if (!hasFullScreenOverlay && !liquidGlassNavEnabled) {
+                if (showMainBottomBar && !liquidGlassNavEnabled) {
                     PixgramBottomBar(
                         selectedTab = selectedTab,
                         hasUnreadSubscriptions = readyState?.hasUnreadSubscriptions ?: false,
                         isLiquidGlass = false,
+                        hiddenTabs = hiddenTabs,
                         onSelectTab = onSelectTab
                     )
                 }
@@ -3555,12 +3635,20 @@ private fun PixgramMainShell(
                 }
             }
 
-            if (liquidGlassNavEnabled && !hasFullScreenOverlay) {
+            if (allTabsHidden && !hasFullScreenOverlay) {
+                AllTabsHiddenPlaceholder(
+                    onShowAllTabs = onShowAllTabs,
+                    onOpenSettings = { showSettingsPage = true }
+                )
+            }
+
+            if (liquidGlassNavEnabled && showMainBottomBar) {
                 PixgramBottomBar(
                     selectedTab = selectedTab,
                     hasUnreadSubscriptions = readyState?.hasUnreadSubscriptions ?: false,
                     isLiquidGlass = true,
                     useDarkGlass = selectedTab == PixgramTab.SHORTS,
+                    hiddenTabs = hiddenTabs,
                     onSelectTab = onSelectTab,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -3615,6 +3703,8 @@ private fun PixgramMainShell(
                     onSetMediaDockEnabled = prefsStore::setMediaDockEnabled,
                     mediaDockMode = mediaDockModeKey,
                     onSetMediaDockMode = prefsStore::setMediaDockMode,
+                    hiddenTabs = hiddenTabs,
+                    onToggleHiddenTab = onToggleHiddenTab,
                     onToggleIncognito = prefsStore::setIncognitoEnabled,
                     onSetPrivateAccount = viewModel::setAccountPrivacy,
                     onSetPushNotificationsEnabled = prefsStore::setPushNotificationsEnabled,

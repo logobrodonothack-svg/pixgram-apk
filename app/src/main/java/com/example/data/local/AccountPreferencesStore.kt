@@ -76,6 +76,21 @@ class AccountPreferencesStore(context: Context) {
     )
     val mediaDockMode: StateFlow<String> = _mediaDockMode.asStateFlow()
 
+    private val _hideHomeTab = MutableStateFlow(prefs.getBoolean(KEY_HIDE_HOME_TAB, false))
+    val hideHomeTab: StateFlow<Boolean> = _hideHomeTab.asStateFlow()
+
+    private val _hideShortsTab = MutableStateFlow(prefs.getBoolean(KEY_HIDE_SHORTS_TAB, false))
+    val hideShortsTab: StateFlow<Boolean> = _hideShortsTab.asStateFlow()
+
+    private val _hideSubscriptionsTab = MutableStateFlow(prefs.getBoolean(KEY_HIDE_SUBSCRIPTIONS_TAB, false))
+    val hideSubscriptionsTab: StateFlow<Boolean> = _hideSubscriptionsTab.asStateFlow()
+
+    private val _hideNotificationsTab = MutableStateFlow(prefs.getBoolean(KEY_HIDE_NOTIFICATIONS_TAB, false))
+    val hideNotificationsTab: StateFlow<Boolean> = _hideNotificationsTab.asStateFlow()
+
+    private val _hideLibraryTab = MutableStateFlow(prefs.getBoolean(KEY_HIDE_LIBRARY_TAB, false))
+    val hideLibraryTab: StateFlow<Boolean> = _hideLibraryTab.asStateFlow()
+
     private val _snoozedUpdateVersion = MutableStateFlow(
         prefs.getString(KEY_SNOOZED_UPDATE_VERSION, "") ?: ""
     )
@@ -1045,6 +1060,31 @@ class AccountPreferencesStore(context: Context) {
         _mediaDockMode.value = clean
     }
 
+    fun setHideHomeTab(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_HOME_TAB, hidden).apply()
+        _hideHomeTab.value = hidden
+    }
+
+    fun setHideShortsTab(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_SHORTS_TAB, hidden).apply()
+        _hideShortsTab.value = hidden
+    }
+
+    fun setHideSubscriptionsTab(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_SUBSCRIPTIONS_TAB, hidden).apply()
+        _hideSubscriptionsTab.value = hidden
+    }
+
+    fun setHideNotificationsTab(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_NOTIFICATIONS_TAB, hidden).apply()
+        _hideNotificationsTab.value = hidden
+    }
+
+    fun setHideLibraryTab(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_LIBRARY_TAB, hidden).apply()
+        _hideLibraryTab.value = hidden
+    }
+
     fun snoozeAppUpdate(version: String = CURRENT_APP_UPDATE_VERSION) {
         val clean = version.trim().ifEmpty { CURRENT_APP_UPDATE_VERSION }
         prefs.edit().putString(KEY_SNOOZED_UPDATE_VERSION, clean).apply()
@@ -1859,6 +1899,11 @@ class AccountPreferencesStore(context: Context) {
         private const val KEY_DUOTONE_ICONS = "duotone_icons_enabled"
         private const val KEY_MEDIA_DOCK_ENABLED = "media_dock_enabled"
         private const val KEY_MEDIA_DOCK_MODE = "media_dock_mode"
+        private const val KEY_HIDE_HOME_TAB = "hide_home_tab"
+        private const val KEY_HIDE_SHORTS_TAB = "hide_shorts_tab"
+        private const val KEY_HIDE_SUBSCRIPTIONS_TAB = "hide_subscriptions_tab"
+        private const val KEY_HIDE_NOTIFICATIONS_TAB = "hide_notifications_tab"
+        private const val KEY_HIDE_LIBRARY_TAB = "hide_library_tab"
         private const val KEY_CURRENT_DEVICE_ID = "current_device_id"
         private const val KEY_LOGIN_DEVICE_SESSIONS = "login_device_sessions"
         private const val KEY_ACTIVE_SESSION_UID = "active_signed_in_uid"

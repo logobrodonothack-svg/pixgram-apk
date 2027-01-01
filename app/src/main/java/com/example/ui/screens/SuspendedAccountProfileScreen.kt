@@ -37,6 +37,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AccountStandingSummary
+import com.example.ui.components.SuspendedAccountDialog
 import com.example.ui.theme.PixgramTheme
 
 /**
@@ -129,6 +134,9 @@ fun SuspendedAccountProfileScreen(
     val overlayButtonColor = Color.Black.copy(alpha = 0.45f)
 
     val cleanHandle = normalizeProfileHandle(handle).ifBlank { "username" }
+    var showSuspendedDialog by remember(cleanHandle, isOwnProfile) {
+        mutableStateOf(isOwnProfile)
+    }
     val primaryLabel = "@$cleanHandle"
     val secondaryLabel = "/u/$cleanHandle"
     val bannerCd = stringResource(R.string.profile_suspended_banner_cd)
@@ -336,5 +344,17 @@ fun SuspendedAccountProfileScreen(
                 }
             }
         }
+    }
+
+    if (showSuspendedDialog) {
+        SuspendedAccountDialog(
+            username = cleanHandle,
+            helpUrl = rulesUrl,
+            onDismiss = { showSuspendedDialog = false },
+            onGoToPixgram = { url ->
+                showSuspendedDialog = false
+                onOpenRules(url)
+            }
+        )
     }
 }

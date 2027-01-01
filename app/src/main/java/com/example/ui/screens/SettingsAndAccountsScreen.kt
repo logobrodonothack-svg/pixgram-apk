@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -126,7 +127,10 @@ import com.example.ui.components.PixgramBottomBar
 import com.example.ui.components.PixgramMediaImage
 import com.example.ui.components.PushNotificationSoundCard
 import com.example.ui.components.UnableToLoginDialog
+import com.example.ui.components.UpdateChromeDialog
+import com.example.ui.components.chromeStatusLabel
 import com.example.ui.components.duotoneNavAccentColor
+import com.example.ui.components.inspectInstalledChrome
 import com.example.ui.components.formatDeviceDateTime
 import com.example.ui.components.isDeviceClockLikelyInaccurate
 import com.example.ui.components.isNetworkAvailable
@@ -159,6 +163,8 @@ fun SettingsAndAccountsScreen(
     onSetMediaDockEnabled: (Boolean) -> Unit = {},
     mediaDockMode: String = MediaDockMode.DOCKED_BAR.key,
     onSetMediaDockMode: (String) -> Unit = {},
+    hiddenTabs: Set<PixgramTab> = emptySet(),
+    onToggleHiddenTab: (PixgramTab, Boolean) -> Unit = { _, _ -> },
     onOpenNotificationsCenter: (() -> Unit)? = null,
     onOpenSignInPage: (() -> Unit)? = null,
     onOpenCreateAccount: (() -> Unit)? = null,
@@ -206,6 +212,9 @@ fun SettingsAndAccountsScreen(
     var showChildDialog by remember { mutableStateOf(false) }
     var showManageDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showControlCenter by remember { mutableStateOf(false) }
+    var showUpdateChrome by remember { mutableStateOf(false) }
+    var chromeInfo by remember(context) { mutableStateOf(inspectInstalledChrome(context)) }
     var authStatusMessage by remember { mutableStateOf<String?>(null) }
     var authErrorIsDisabled by remember { mutableStateOf(false) }
     var authErrorIsNoAccounts by remember { mutableStateOf(false) }
@@ -384,6 +393,17 @@ fun SettingsAndAccountsScreen(
                             .align(Alignment.TopCenter),
                         contentPadding = PaddingValues(bottom = settingsListBottomPadding)
                     ) {
+                    item(key = "control_center_entry") {
+                        SettingsActionRow(
+                            icon = Icons.Outlined.Tune,
+                            iconTint = palette.actionBlue,
+                            title = stringResource(R.string.control_center_entry_title),
+                            subtitle = stringResource(R.string.control_center_entry_sub),
+                            testTagName = "settings_control_center_row",
+                            onClick = { showControlCenter = true }
+                        )
+                    }
+
                     item(key = "notifications_status_section") {
                         val systemAllowed = rememberSystemNotificationPermissionState()
                         val isAllowed = systemAllowed && pushNotificationsEnabled
@@ -452,6 +472,14 @@ fun SettingsAndAccountsScreen(
                             onSetEnabled = onSetMediaDockEnabled,
                             mode = MediaDockMode.fromKey(mediaDockMode),
                             onSetMode = { newMode -> onSetMediaDockMode(newMode.key) }
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    }
+
+                    item(key = "feed_and_content_section") {
+                        FeedAndContentSettingsSection(
+                            hiddenTabs = hiddenTabs,
+                            onToggleHiddenTab = onToggleHiddenTab
                         )
                         HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     }
@@ -531,20 +559,28 @@ fun SettingsAndAccountsScreen(
                         }
                     }
 
-                    if (onCheckAppUpdates != null) {
-                        item(key = "app_updates_entry") {
-                            SettingsActionRow(
-                                icon = Icons.Outlined.SystemUpdate,
-                                iconTint = palette.actionBlue,
-                                title = stringResource(R.string.settings_app_update_title),
-                                subtitle = stringResource(
-                                    R.string.settings_app_update_sub,
-                                    availableUpdateVersion
-                                ),
-                                testTagName = "settings_app_update_row",
-                                onClick = onCheckAppUpdates
-                            )
-                        }
+                    item(key = "app_updates_section") {
+                        AppUpdatesSettingsSection(
+                            availableUpdateVersion = availableUpdateVersion,
+                            onCheckAppUpdates = onCheckAppUpdates
+                        )
+                        SettingsActionRow(
+                            icon = Icons.Outlined.Language,
+                            iconTint = palette.actionBlue,
+                            title = stringResource(R.string.update_chrome_title),
+                            subtitle = if (chromeInfo.installed && !chromeInfo.versionName.isNullOrBlank()) {
+                                "${stringResource(R.string.update_chrome_installed_format, chromeInfo.versionName!!)} • ${chromeStatusLabel(chromeInfo.status)}"
+                            } else {
+                                chromeStatusLabel(chromeInfo.status)
+                            },
+                            testTagName = "settings_update_chrome_row",
+                            onClick = { showUpdateChrome = true }
+                        )
+                    }
+
+                    item(key = "about_pixgram_section") {
+                        AboutPixgramSettingsSection()
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     }
 
                     item(key = "change_password_entry") {
@@ -1100,6 +1136,7 @@ fun SettingsAndAccountsScreen(
                 selectedTab = selectedTab,
                 hasUnreadSubscriptions = hasUnreadSubscriptions,
                 isLiquidGlass = isLiquidGlassNav,
+                hiddenTabs = hiddenTabs,
                 onSelectTab = { tab ->
                     onSelectTab(tab)
                     onDismiss()
@@ -1109,7 +1146,59 @@ fun SettingsAndAccountsScreen(
                     .testTag("settings_bottom_nav_bar")
             )
         }
+
+        if (showControlCenter) {
+            PixgramControlCenterScreen(
+                isSignedIn = isSignedIn,
+                isIncognito = isIncognito,
+                onToggleIncognito = onToggleIncognito,
+                isPrivateAccount = isPrivateAccount,
+                onSetPrivateAccount = onSetPrivateAccount,
+                pushNotificationsEnabled = pushNotificationsEnabled,
+                onSetPushNotificationsEnabled = onSetPushNotificationsEnabled,
+                isLiquidGlassNav = isLiquidGlassNav,
+                onSetLiquidGlassNav = onSetLiquidGlassNav,
+                isDuotoneIcons = isDuotoneIcons,
+                onSetDuotoneIcons = onSetDuotoneIcons,
+                isMediaDockEnabled = isMediaDockEnabled,
+                onSetMediaDockEnabled = onSetMediaDockEnabled,
+                hiddenTabs = hiddenTabs,
+                onToggleHiddenTab = onToggleHiddenTab,
+                availableUpdateVersion = availableUpdateVersion,
+                chromeInfo = chromeInfo,
+                onOpenUpdateChrome = { showUpdateChrome = true },
+                onRefreshChromeInfo = { updated -> chromeInfo = updated },
+                onCheckAppUpdates = onCheckAppUpdates,
+                onOpenNotificationsCenter = onOpenNotificationsCenter?.let { callback ->
+                    {
+                        showControlCenter = false
+                        callback()
+                    }
+                },
+                onOpenAccountStatus = onOpenAccountStatus?.let { callback ->
+                    {
+                        showControlCenter = false
+                        callback()
+                    }
+                },
+                onOpenLoginDevices = onOpenLoginDevices?.let { callback ->
+                    {
+                        showControlCenter = false
+                        callback()
+                    }
+                },
+                onClearSearchHistory = onClearSearchHistory,
+                onDismiss = { showControlCenter = false }
+            )
+        }
     }
+    }
+
+    if (showUpdateChrome) {
+        UpdateChromeDialog(
+            onDismiss = { showUpdateChrome = false },
+            onChromeInfoChanged = { updated -> chromeInfo = updated }
+        )
     }
 
     if (showChildDialog) {

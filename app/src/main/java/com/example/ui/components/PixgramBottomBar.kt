@@ -72,8 +72,21 @@ import com.example.ui.theme.PixgramTheme
 
 val LocalPixgramBottomBarPadding = compositionLocalOf { 0.dp }
 
-internal fun liquidGlassTabIndex(tab: PixgramTab): Int =
-    PixgramTab.entries.indexOf(tab).coerceAtLeast(0)
+fun computeVisibleTabs(hiddenTabs: Set<PixgramTab>): List<PixgramTab> =
+    PixgramTab.entries.filter { it !in hiddenTabs }
+
+fun resolveVisibleActiveTab(
+    current: PixgramTab,
+    hiddenTabs: Set<PixgramTab>
+): PixgramTab {
+    val visible = computeVisibleTabs(hiddenTabs)
+    return if (visible.isEmpty() || current in visible) current else visible.first()
+}
+
+internal fun liquidGlassTabIndex(
+    tab: PixgramTab,
+    visibleTabs: List<PixgramTab> = PixgramTab.entries
+): Int = visibleTabs.indexOf(tab).coerceAtLeast(0)
 
 internal fun liquidGlassBottomClearanceDp(isLiquidGlass: Boolean): Int =
     if (isLiquidGlass) 96 else 0
@@ -85,14 +98,19 @@ fun PixgramBottomBar(
     onSelectTab: (PixgramTab) -> Unit,
     modifier: Modifier = Modifier,
     isLiquidGlass: Boolean = true,
-    useDarkGlass: Boolean = false
+    useDarkGlass: Boolean = false,
+    hiddenTabs: Set<PixgramTab> = emptySet()
 ) {
+    val visibleTabs = remember(hiddenTabs) { computeVisibleTabs(hiddenTabs) }
+    if (visibleTabs.isEmpty()) return
+
     if (isLiquidGlass) {
         LiquidGlassBottomBar(
             selectedTab = selectedTab,
             hasUnreadSubscriptions = hasUnreadSubscriptions,
             onSelectTab = onSelectTab,
             useDarkGlass = useDarkGlass,
+            hiddenTabs = hiddenTabs,
             modifier = modifier
         )
     } else {
@@ -100,6 +118,7 @@ fun PixgramBottomBar(
             selectedTab = selectedTab,
             hasUnreadSubscriptions = hasUnreadSubscriptions,
             onSelectTab = onSelectTab,
+            hiddenTabs = hiddenTabs,
             modifier = modifier
         )
     }
@@ -111,8 +130,10 @@ private fun LiquidGlassBottomBar(
     hasUnreadSubscriptions: Boolean,
     onSelectTab: (PixgramTab) -> Unit,
     useDarkGlass: Boolean,
+    hiddenTabs: Set<PixgramTab> = emptySet(),
     modifier: Modifier = Modifier
 ) {
+    val visibleTabs = remember(hiddenTabs) { computeVisibleTabs(hiddenTabs) }
     val palette = PixgramTheme.palette
     val iconStyle = LocalPixgramIconStyle.current
     val useDuotone = iconStyle == PixgramIconStyle.DUOTONE
@@ -299,9 +320,9 @@ private fun LiquidGlassBottomBar(
                     .fillMaxSize()
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
-                val tabCount = PixgramTab.entries.size.coerceAtLeast(1)
+                val tabCount = visibleTabs.size.coerceAtLeast(1)
                 val tabWidth: Dp = maxWidth / tabCount
-                val selectedIndex = liquidGlassTabIndex(selectedTab)
+                val selectedIndex = liquidGlassTabIndex(selectedTab, visibleTabs)
                 val pillOffsetX by animateDpAsState(
                     targetValue = tabWidth * selectedIndex,
                     animationSpec = spring(
@@ -333,160 +354,170 @@ private fun LiquidGlassBottomBar(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    LiquidGlassNavItem(
-                        label = stringResource(R.string.nav_home),
-                        selected = selectedTab == PixgramTab.HOME,
-                        selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.HOME, darkGlass) else selectedTintTarget,
-                        unselectedTint = unselectedTintTarget,
-                        onClick = { onSelectTab(PixgramTab.HOME) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("nav_tab_home"),
-                        icon = { isSelected, tint ->
-                            if (useDuotone) {
-                                DuotoneHomeNavIcon(
-                                    selected = isSelected,
-                                    primaryTint = tint,
-                                    accentColor = duotoneNavAccentColor(PixgramTab.HOME, darkGlass),
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = if (isSelected) Icons.Filled.Home else Icons.Outlined.Home,
-                                    contentDescription = stringResource(R.string.nav_home),
-                                    tint = tint,
-                                    modifier = Modifier.size(23.dp)
-                                )
+                    if (PixgramTab.HOME in visibleTabs) {
+                        LiquidGlassNavItem(
+                            label = stringResource(R.string.nav_home),
+                            selected = selectedTab == PixgramTab.HOME,
+                            selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.HOME, darkGlass) else selectedTintTarget,
+                            unselectedTint = unselectedTintTarget,
+                            onClick = { onSelectTab(PixgramTab.HOME) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("nav_tab_home"),
+                            icon = { isSelected, tint ->
+                                if (useDuotone) {
+                                    DuotoneHomeNavIcon(
+                                        selected = isSelected,
+                                        primaryTint = tint,
+                                        accentColor = duotoneNavAccentColor(PixgramTab.HOME, darkGlass),
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.Home else Icons.Outlined.Home,
+                                        contentDescription = stringResource(R.string.nav_home),
+                                        tint = tint,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
-                    LiquidGlassNavItem(
-                        label = stringResource(R.string.nav_shorts),
-                        selected = selectedTab == PixgramTab.SHORTS,
-                        selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.SHORTS, darkGlass) else selectedTintTarget,
-                        unselectedTint = unselectedTintTarget,
-                        onClick = { onSelectTab(PixgramTab.SHORTS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("nav_tab_shorts"),
-                        icon = { isSelected, tint ->
-                            if (useDuotone) {
-                                DuotoneShortsNavIcon(
-                                    selected = isSelected,
-                                    primaryTint = tint,
-                                    accentColor = duotoneNavAccentColor(PixgramTab.SHORTS, darkGlass),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            } else {
-                                ShortsNavIcon(
-                                    selected = isSelected,
-                                    tint = tint,
-                                    innerColor = cutoutColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                    if (PixgramTab.SHORTS in visibleTabs) {
+                        LiquidGlassNavItem(
+                            label = stringResource(R.string.nav_shorts),
+                            selected = selectedTab == PixgramTab.SHORTS,
+                            selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.SHORTS, darkGlass) else selectedTintTarget,
+                            unselectedTint = unselectedTintTarget,
+                            onClick = { onSelectTab(PixgramTab.SHORTS) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("nav_tab_shorts"),
+                            icon = { isSelected, tint ->
+                                if (useDuotone) {
+                                    DuotoneShortsNavIcon(
+                                        selected = isSelected,
+                                        primaryTint = tint,
+                                        accentColor = duotoneNavAccentColor(PixgramTab.SHORTS, darkGlass),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    ShortsNavIcon(
+                                        selected = isSelected,
+                                        tint = tint,
+                                        innerColor = cutoutColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
-                    LiquidGlassNavItem(
-                        label = stringResource(R.string.nav_subscriptions),
-                        selected = selectedTab == PixgramTab.SUBSCRIPTIONS,
-                        selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, darkGlass) else selectedTintTarget,
-                        unselectedTint = unselectedTintTarget,
-                        onClick = { onSelectTab(PixgramTab.SUBSCRIPTIONS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("nav_tab_subscriptions"),
-                        icon = { isSelected, tint ->
-                            if (useDuotone) {
-                                DuotoneSubscriptionsNavIcon(
-                                    selected = isSelected,
-                                    showRedDot = hasUnreadSubscriptions,
-                                    primaryTint = tint,
-                                    accentColor = duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, darkGlass),
-                                    badgeColor = palette.badgeRed,
-                                    canvasColor = cutoutColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            } else {
-                                SubscriptionsNavIcon(
-                                    selected = isSelected,
-                                    showRedDot = hasUnreadSubscriptions,
-                                    tint = tint,
-                                    badgeColor = palette.badgeRed,
-                                    canvasColor = cutoutColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
+                    if (PixgramTab.SUBSCRIPTIONS in visibleTabs) {
+                        LiquidGlassNavItem(
+                            label = stringResource(R.string.nav_subscriptions),
+                            selected = selectedTab == PixgramTab.SUBSCRIPTIONS,
+                            selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, darkGlass) else selectedTintTarget,
+                            unselectedTint = unselectedTintTarget,
+                            onClick = { onSelectTab(PixgramTab.SUBSCRIPTIONS) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("nav_tab_subscriptions"),
+                            icon = { isSelected, tint ->
+                                if (useDuotone) {
+                                    DuotoneSubscriptionsNavIcon(
+                                        selected = isSelected,
+                                        showRedDot = hasUnreadSubscriptions,
+                                        primaryTint = tint,
+                                        accentColor = duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, darkGlass),
+                                        badgeColor = palette.badgeRed,
+                                        canvasColor = cutoutColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                } else {
+                                    SubscriptionsNavIcon(
+                                        selected = isSelected,
+                                        showRedDot = hasUnreadSubscriptions,
+                                        tint = tint,
+                                        badgeColor = palette.badgeRed,
+                                        canvasColor = cutoutColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
-                    LiquidGlassNavItem(
-                        label = stringResource(R.string.nav_notifications),
-                        selected = selectedTab == PixgramTab.NOTIFICATIONS,
-                        selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, darkGlass) else selectedTintTarget,
-                        unselectedTint = unselectedTintTarget,
-                        onClick = { onSelectTab(PixgramTab.NOTIFICATIONS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("nav_tab_notifications"),
-                        icon = { isSelected, tint ->
-                            if (useDuotone) {
-                                DuotoneNotificationsNavIcon(
-                                    selected = isSelected,
-                                    showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
-                                    primaryTint = tint,
-                                    accentColor = duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, darkGlass),
-                                    badgeColor = palette.badgeRed,
-                                    canvasColor = cutoutColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            } else {
-                                NotificationsNavIcon(
-                                    selected = isSelected,
-                                    showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
-                                    tint = tint,
-                                    badgeColor = palette.badgeRed,
-                                    canvasColor = cutoutColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
+                    if (PixgramTab.NOTIFICATIONS in visibleTabs) {
+                        LiquidGlassNavItem(
+                            label = stringResource(R.string.nav_notifications),
+                            selected = selectedTab == PixgramTab.NOTIFICATIONS,
+                            selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, darkGlass) else selectedTintTarget,
+                            unselectedTint = unselectedTintTarget,
+                            onClick = { onSelectTab(PixgramTab.NOTIFICATIONS) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("nav_tab_notifications"),
+                            icon = { isSelected, tint ->
+                                if (useDuotone) {
+                                    DuotoneNotificationsNavIcon(
+                                        selected = isSelected,
+                                        showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
+                                        primaryTint = tint,
+                                        accentColor = duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, darkGlass),
+                                        badgeColor = palette.badgeRed,
+                                        canvasColor = cutoutColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                } else {
+                                    NotificationsNavIcon(
+                                        selected = isSelected,
+                                        showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
+                                        tint = tint,
+                                        badgeColor = palette.badgeRed,
+                                        canvasColor = cutoutColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
-                    LiquidGlassNavItem(
-                        label = stringResource(R.string.nav_library),
-                        selected = selectedTab == PixgramTab.LIBRARY,
-                        selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.LIBRARY, darkGlass) else selectedTintTarget,
-                        unselectedTint = unselectedTintTarget,
-                        onClick = { onSelectTab(PixgramTab.LIBRARY) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("nav_tab_library"),
-                        icon = { isSelected, tint ->
-                            if (useDuotone) {
-                                DuotoneLibraryNavIcon(
-                                    selected = isSelected,
-                                    primaryTint = tint,
-                                    accentColor = duotoneNavAccentColor(PixgramTab.LIBRARY, darkGlass),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            } else {
-                                LibraryNavIcon(
-                                    selected = isSelected,
-                                    tint = tint,
-                                    canvasColor = cutoutColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                    if (PixgramTab.LIBRARY in visibleTabs) {
+                        LiquidGlassNavItem(
+                            label = stringResource(R.string.nav_library),
+                            selected = selectedTab == PixgramTab.LIBRARY,
+                            selectedTint = if (useDuotone) duotoneNavAccentColor(PixgramTab.LIBRARY, darkGlass) else selectedTintTarget,
+                            unselectedTint = unselectedTintTarget,
+                            onClick = { onSelectTab(PixgramTab.LIBRARY) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("nav_tab_library"),
+                            icon = { isSelected, tint ->
+                                if (useDuotone) {
+                                    DuotoneLibraryNavIcon(
+                                        selected = isSelected,
+                                        primaryTint = tint,
+                                        accentColor = duotoneNavAccentColor(PixgramTab.LIBRARY, darkGlass),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    LibraryNavIcon(
+                                        selected = isSelected,
+                                        tint = tint,
+                                        canvasColor = cutoutColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -542,12 +573,14 @@ private fun ClassicBottomBar(
     selectedTab: PixgramTab,
     hasUnreadSubscriptions: Boolean,
     onSelectTab: (PixgramTab) -> Unit,
+    hiddenTabs: Set<PixgramTab> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     val palette = PixgramTheme.palette
     val iconStyle = LocalPixgramIconStyle.current
     val useDuotone = iconStyle == PixgramIconStyle.DUOTONE
     val isDark = palette.canvas.luminance() < 0.5f
+    val visibleTabs = remember(hiddenTabs) { computeVisibleTabs(hiddenTabs) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -566,142 +599,152 @@ private fun ClassicBottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BottomNavItem(
-                    label = stringResource(R.string.nav_home),
-                    selected = selectedTab == PixgramTab.HOME,
-                    selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.HOME, isDark) else null,
-                    onClick = { onSelectTab(PixgramTab.HOME) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_tab_home"),
-                    icon = { isSelected, tint ->
-                        if (useDuotone) {
-                            DuotoneHomeNavIcon(
-                                selected = isSelected,
-                                primaryTint = tint,
-                                accentColor = duotoneNavAccentColor(PixgramTab.HOME, isDark),
-                                modifier = Modifier.size(26.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isSelected) Icons.Filled.Home else Icons.Outlined.Home,
-                                contentDescription = stringResource(R.string.nav_home),
-                                tint = tint,
-                                modifier = Modifier.size(26.dp)
-                            )
+                if (PixgramTab.HOME in visibleTabs) {
+                    BottomNavItem(
+                        label = stringResource(R.string.nav_home),
+                        selected = selectedTab == PixgramTab.HOME,
+                        selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.HOME, isDark) else null,
+                        onClick = { onSelectTab(PixgramTab.HOME) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_tab_home"),
+                        icon = { isSelected, tint ->
+                            if (useDuotone) {
+                                DuotoneHomeNavIcon(
+                                    selected = isSelected,
+                                    primaryTint = tint,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.HOME, isDark),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Filled.Home else Icons.Outlined.Home,
+                                    contentDescription = stringResource(R.string.nav_home),
+                                    tint = tint,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
-                BottomNavItem(
-                    label = stringResource(R.string.nav_shorts),
-                    selected = selectedTab == PixgramTab.SHORTS,
-                    selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.SHORTS, isDark) else null,
-                    onClick = { onSelectTab(PixgramTab.SHORTS) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_tab_shorts"),
-                    icon = { isSelected, tint ->
-                        if (useDuotone) {
-                            DuotoneShortsNavIcon(
-                                selected = isSelected,
-                                primaryTint = tint,
-                                accentColor = duotoneNavAccentColor(PixgramTab.SHORTS, isDark),
-                                modifier = Modifier.size(25.dp)
-                            )
-                        } else {
-                            ShortsNavIcon(
-                                selected = isSelected,
-                                tint = tint,
-                                innerColor = palette.canvas
-                            )
+                if (PixgramTab.SHORTS in visibleTabs) {
+                    BottomNavItem(
+                        label = stringResource(R.string.nav_shorts),
+                        selected = selectedTab == PixgramTab.SHORTS,
+                        selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.SHORTS, isDark) else null,
+                        onClick = { onSelectTab(PixgramTab.SHORTS) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_tab_shorts"),
+                        icon = { isSelected, tint ->
+                            if (useDuotone) {
+                                DuotoneShortsNavIcon(
+                                    selected = isSelected,
+                                    primaryTint = tint,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.SHORTS, isDark),
+                                    modifier = Modifier.size(25.dp)
+                                )
+                            } else {
+                                ShortsNavIcon(
+                                    selected = isSelected,
+                                    tint = tint,
+                                    innerColor = palette.canvas
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
-                BottomNavItem(
-                    label = stringResource(R.string.nav_subscriptions),
-                    selected = selectedTab == PixgramTab.SUBSCRIPTIONS,
-                    selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, isDark) else null,
-                    onClick = { onSelectTab(PixgramTab.SUBSCRIPTIONS) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_tab_subscriptions"),
-                    icon = { isSelected, tint ->
-                        if (useDuotone) {
-                            DuotoneSubscriptionsNavIcon(
-                                selected = isSelected,
-                                showRedDot = hasUnreadSubscriptions,
-                                primaryTint = tint,
-                                accentColor = duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, isDark),
-                                badgeColor = palette.badgeRed,
-                                canvasColor = palette.canvas,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        } else {
-                            SubscriptionsNavIcon(
-                                selected = isSelected,
-                                showRedDot = hasUnreadSubscriptions,
-                                tint = tint,
-                                badgeColor = palette.badgeRed,
-                                canvasColor = palette.canvas
-                            )
+                if (PixgramTab.SUBSCRIPTIONS in visibleTabs) {
+                    BottomNavItem(
+                        label = stringResource(R.string.nav_subscriptions),
+                        selected = selectedTab == PixgramTab.SUBSCRIPTIONS,
+                        selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, isDark) else null,
+                        onClick = { onSelectTab(PixgramTab.SUBSCRIPTIONS) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_tab_subscriptions"),
+                        icon = { isSelected, tint ->
+                            if (useDuotone) {
+                                DuotoneSubscriptionsNavIcon(
+                                    selected = isSelected,
+                                    showRedDot = hasUnreadSubscriptions,
+                                    primaryTint = tint,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.SUBSCRIPTIONS, isDark),
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            } else {
+                                SubscriptionsNavIcon(
+                                    selected = isSelected,
+                                    showRedDot = hasUnreadSubscriptions,
+                                    tint = tint,
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
-                BottomNavItem(
-                    label = stringResource(R.string.nav_notifications),
-                    selected = selectedTab == PixgramTab.NOTIFICATIONS,
-                    selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, isDark) else null,
-                    onClick = { onSelectTab(PixgramTab.NOTIFICATIONS) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_tab_notifications"),
-                    icon = { isSelected, tint ->
-                        if (useDuotone) {
-                            DuotoneNotificationsNavIcon(
-                                selected = isSelected,
-                                showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
-                                primaryTint = tint,
-                                accentColor = duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, isDark),
-                                badgeColor = palette.badgeRed,
-                                canvasColor = palette.canvas,
-                                modifier = Modifier.size(25.dp)
-                            )
-                        } else {
-                            NotificationsNavIcon(
-                                selected = isSelected,
-                                showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
-                                tint = tint,
-                                badgeColor = palette.badgeRed,
-                                canvasColor = palette.canvas
-                            )
+                if (PixgramTab.NOTIFICATIONS in visibleTabs) {
+                    BottomNavItem(
+                        label = stringResource(R.string.nav_notifications),
+                        selected = selectedTab == PixgramTab.NOTIFICATIONS,
+                        selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, isDark) else null,
+                        onClick = { onSelectTab(PixgramTab.NOTIFICATIONS) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_tab_notifications"),
+                        icon = { isSelected, tint ->
+                            if (useDuotone) {
+                                DuotoneNotificationsNavIcon(
+                                    selected = isSelected,
+                                    showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
+                                    primaryTint = tint,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.NOTIFICATIONS, isDark),
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas,
+                                    modifier = Modifier.size(25.dp)
+                                )
+                            } else {
+                                NotificationsNavIcon(
+                                    selected = isSelected,
+                                    showRedDot = hasUnreadSubscriptions && selectedTab != PixgramTab.NOTIFICATIONS,
+                                    tint = tint,
+                                    badgeColor = palette.badgeRed,
+                                    canvasColor = palette.canvas
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
 
-                BottomNavItem(
-                    label = stringResource(R.string.nav_library),
-                    selected = selectedTab == PixgramTab.LIBRARY,
-                    selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.LIBRARY, isDark) else null,
-                    onClick = { onSelectTab(PixgramTab.LIBRARY) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_tab_library"),
-                    icon = { isSelected, tint ->
-                        if (useDuotone) {
-                            DuotoneLibraryNavIcon(
-                                selected = isSelected,
-                                primaryTint = tint,
-                                accentColor = duotoneNavAccentColor(PixgramTab.LIBRARY, isDark),
-                                modifier = Modifier.size(25.dp)
-                            )
-                        } else {
-                            LibraryNavIcon(selected = isSelected, tint = tint, canvasColor = palette.canvas)
+                if (PixgramTab.LIBRARY in visibleTabs) {
+                    BottomNavItem(
+                        label = stringResource(R.string.nav_library),
+                        selected = selectedTab == PixgramTab.LIBRARY,
+                        selectedAccent = if (useDuotone) duotoneNavAccentColor(PixgramTab.LIBRARY, isDark) else null,
+                        onClick = { onSelectTab(PixgramTab.LIBRARY) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("nav_tab_library"),
+                        icon = { isSelected, tint ->
+                            if (useDuotone) {
+                                DuotoneLibraryNavIcon(
+                                    selected = isSelected,
+                                    primaryTint = tint,
+                                    accentColor = duotoneNavAccentColor(PixgramTab.LIBRARY, isDark),
+                                    modifier = Modifier.size(25.dp)
+                                )
+                            } else {
+                                LibraryNavIcon(selected = isSelected, tint = tint, canvasColor = palette.canvas)
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
